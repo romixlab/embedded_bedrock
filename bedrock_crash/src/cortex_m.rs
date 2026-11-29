@@ -19,18 +19,29 @@ static BUILD_ID_LEN: AtomicUsize = AtomicUsize::new(0);
 
 const WORDS: usize = size_of::<Record>() / 4;
 
-/// Read the RAM record word by word with volatile reads: its content comes from before the reset, the compiler
-/// must not assume anything about it.
-fn load() -> Record {
+/// Copy the RAM record into `dst` word by word with volatile reads: its content comes from before the reset, the
+/// compiler must not assume anything about it. Fills the caller's storage, so the 376-byte record is on the stack
+/// once, not copied again on return.
+fn load_into(dst: &mut MaybeUninit<Record>) -> &mut Record {
     let src = addr_of!(RECORD) as *const u32;
-    let mut r = MaybeUninit::<Record>::uninit();
-    let dst = r.as_mut_ptr() as *mut u32;
+    let d = dst.as_mut_ptr() as *mut u32;
     for i in 0..WORDS {
         // SAFETY: both are `WORDS` words long and word aligned
-        unsafe { dst.add(i).write(read_volatile(src.add(i))) };
+        unsafe { d.add(i).write(read_volatile(src.add(i))) };
     }
     // SAFETY: every word written, and every bit pattern is a valid `Record`
-    unsafe { r.assume_init() }
+    unsafe { dst.assume_init_mut() }
+}
+
+/// The empty record in `dst`, built in place.
+fn empty_into(dst: &mut MaybeUninit<Record>) -> &mut Record {
+    // SAFETY: all fields are integers or integer arrays, so all zeros is a valid `Record`
+    let r = unsafe {
+        dst.as_mut_ptr().write_bytes(0, 1);
+        dst.assume_init_mut()
+    };
+    r.reset();
+    r
 }
 
 fn store(r: &Record) {
@@ -53,14 +64,15 @@ fn store(r: &Record) {
 pub fn boot(hw: Cause, build_id: &'static [u8]) -> Snapshot {
     BUILD_ID_PTR.store(build_id.as_ptr() as usize, Ordering::Relaxed);
     BUILD_ID_LEN.store(build_id.len(), Ordering::Relaxed);
-    let mut r = if hw.power_lost() {
-        Record::empty()
+    let mut buf = MaybeUninit::uninit();
+    let r = if hw.power_lost() {
+        empty_into(&mut buf)
     } else {
-        load()
+        load_into(&mut buf)
     };
     r.on_boot(hw);
-    store(&r);
-    Snapshot::new(r)
+    store(r);
+    Snapshot::new(*r)
 }
 
 /// Forget the crash and zero the boot counter, in RAM and in `snapshot` (the `LastReset::clear` handler).
@@ -72,9 +84,10 @@ pub fn clear(snapshot: &mut Snapshot) {
 /// Mark the coming reset as `cause` (e.g. [Cause::Updated] right before resetting into a new image) and reset.
 pub fn reset_with(cause: Cause) -> ! {
     cortex_m::interrupt::disable();
-    let mut r = load();
+    let mut buf = MaybeUninit::uninit();
+    let r = load_into(&mut buf);
     r.prepare_reset(cause);
-    store(&r);
+    store(r);
     cortex_m::peripheral::SCB::sys_reset()
 }
 
@@ -137,13 +150,14 @@ pub unsafe fn capture_fault(ef: &ExceptionFrame, exc_return: u32, uptime_ms: Opt
         bfar,
         exc_return,
     };
-    let mut r = load();
+    let mut buf = MaybeUninit::uninit();
+    let r = load_into(&mut buf);
     r.capture(Cause::Fault, uptime_ms, build_id(), |w| {
         w.regs(regs);
         dump_stack(w, sp);
         describe_fault(w, cfsr, hfsr);
     });
-    store(&r);
+    store(r);
 }
 
 /// Reset after a fault (`SCB::sys_reset`); the next boot reports the saved crash.
@@ -156,12 +170,13 @@ pub fn reset() -> ! {
 pub fn capture_panic(info: &core::panic::PanicInfo<'_>, uptime_ms: Option<u64>) {
     cortex_m::interrupt::disable();
     let sp = cortex_m::register::msp::read() as usize;
-    let mut r = load();
+    let mut buf = MaybeUninit::uninit();
+    let r = load_into(&mut buf);
     r.capture(Cause::Panic, uptime_ms, build_id(), |w| {
         dump_return_addresses(w, sp);
         let _ = write!(w, "{info}");
     });
-    store(&r);
+    store(r);
 }
 
 /// End of the panic handler: with a debugger attached a `udf` makes the core fault, so `probe-rs run` halts and

@@ -203,6 +203,28 @@ impl Record {
         .sealed()
     }
 
+    /// Make this the empty record in place: no 376-byte temporary on the stack, which [Record::empty] costs at
+    /// run time (it is built and then copied).
+    pub fn reset(&mut self) {
+        self.magic = MAGIC;
+        self.boot_count = 0;
+        self.last_cause = Cause::Undetermined as u32;
+        self.crash = NO_CRASH;
+        self.pending = 0;
+        self.uptime_ms_lo = u32::MAX;
+        self.uptime_ms_hi = u32::MAX;
+        self.regs_valid = 0;
+        self.regs = [0; REGS_WORDS];
+        self.stack_len = 0;
+        self.stack = [0; STACK_WORDS];
+        self.build_id_len = 0;
+        self.build_id = [0; BUILD_ID_LEN];
+        self.message_len = 0;
+        self.message = [0; MESSAGE_LEN];
+        self.crash_age = 0;
+        self.seal();
+    }
+
     const fn sealed(mut self) -> Self {
         self.crc = crc32(self.body());
         self
@@ -237,7 +259,7 @@ impl Record {
     /// decide the cause of the last reset from the hardware's `hw` and a pending crash. Returns that cause.
     pub fn on_boot(&mut self, hw: Cause) -> Cause {
         if hw.power_lost() || !self.is_valid() {
-            *self = Record::empty();
+            self.reset();
         }
         // a crash handler or `prepare_reset` reset the device: that cause beats what the register says
         // (Software, or stale flags on parts whose reset-cause register doesn't record SYSRESETREQ)
@@ -270,7 +292,7 @@ impl Record {
         }
         if !self.is_valid() {
             // no boot() ran (or RAM was overwritten): still keep the crash
-            *self = Record::empty();
+            self.reset();
         }
         let uptime = uptime_ms.unwrap_or(NO_UPTIME);
         self.crash = cause as u32;
@@ -291,7 +313,7 @@ impl Record {
     /// a crash is pending. No crash data is stored.
     pub fn prepare_reset(&mut self, cause: Cause) {
         if !self.is_valid() {
-            *self = Record::empty();
+            self.reset();
         }
         if self.pending == PENDING_CRASH {
             return;
@@ -313,7 +335,7 @@ impl Record {
 
     /// Forget the crash and zero the boot counter.
     pub fn clear(&mut self) {
-        *self = Record::empty();
+        self.reset();
     }
 
     /// The decoded record, with `cause` the cause of the last reset ([Record::on_boot]'s result).
@@ -473,7 +495,7 @@ impl Snapshot {
     /// Forget the crash and zero the boot counter here; `cortex_m::clear` also clears the RAM record.
     pub fn clear_snapshot(&mut self) {
         let cause = self.record.last_cause;
-        self.record = Record::empty();
+        self.record.reset();
         // the last reset's cause stays what it was
         self.record.last_cause = cause;
         self.record.seal();

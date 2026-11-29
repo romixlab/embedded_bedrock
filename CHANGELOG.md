@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ### Changed
 
+- `bedrock_crash` builds the 376-byte record in place instead of copying it: `boot` needs one record on the stack instead of three (1608 to 816 bytes in a G0 firmware's boot), `capture_fault` and `capture_panic` one instead of two (fault path 870 to about 460 bytes); flash 216 bytes smaller on thumbv6m. New `Record::reset` empties a record in place (ROB-11).
+
 - Checks book, lint messages and the B153A preset name the repo `portwright` where a finding was seen (was `typec_dongle`, renamed).
 
 ## [0.6.1] - 2026-11-20

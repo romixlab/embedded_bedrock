@@ -43,6 +43,20 @@ fn garbage(seed: u32) -> Record {
 }
 
 #[test]
+fn reset_in_place_is_the_empty_record() {
+    let empty = Record::empty();
+    let mut r = garbage(3);
+    r.reset();
+    assert_eq!(r.body(), empty.body());
+    assert_eq!(r.crc, empty.crc);
+    let mut r = Record::empty();
+    r.on_boot(Cause::Pin);
+    fault(&mut r, Some(5));
+    r.reset();
+    assert_eq!(r.body(), empty.body());
+}
+
+#[test]
 fn crc32_check_value() {
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
 }
