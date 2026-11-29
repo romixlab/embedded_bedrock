@@ -656,7 +656,7 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   default on Cortex-M (`--no-crash-capture`), HardFault / panic handlers, `src/last_reset.rs`, served as
   `ww_firmware_info::LastReset` with `--wire-weaver`; builds for the tested matrix. On an RP2350 (B200 rev A,
   usb_io_fw, 3 Nov 2026) a forced panic and HardFault are reported after the reset and symbolized with the ELF, and
-  the boot count and `Updated` hold (ROB-14). Open: the same on an H7 (and its ECC RAM behaviour) and an RP2040;
+  the boot count and `Updated` hold (ROB-14). On an STM32G0B1 (Nucleo, wire_weaver's `examples_mcu/nucleo_g0b1re`, 29 Nov 2026) a forced HardFault and panic are reported after the reset with `RCC_CSR` decoding, and a later reset reads `Software` with the crash kept. Open: the same on an H7 (and its ECC RAM behaviour) and an RP2040;
   nRF `RESETREAS` and RISC-V (`Fault::RiscV`) not done.
 - 🧪 **ROB-14 RP crash record wiped as a power loss** (bug, fixed 3 Nov 2026): RP2040 / RP2350 `CHIP_RESET` holds the last
   chip-level reset and its `HAD_*` bits are read-only, while `SYSRESETREQ` resets only the core and the boot ROM's
