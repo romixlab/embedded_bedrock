@@ -205,6 +205,8 @@ repos.
 
 - Template: the build matrix above is the test. A bug fix in generated output adds the failing chip / option
   combination to the matrix.
+- A session rebasing or getting ready to land runs only the matrix entries its change touches
+  (`uv run $S matrix NAME`), never the full `matrix`: the full run is for calling a template change done.
 - Rust crates: unit tests for the build-info encoding (round trip, CRC) and ELF parsing when touched.
 
 ## Commits
