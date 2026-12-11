@@ -151,7 +151,7 @@ impl SettingsStore {
             Err(e) => rprintln!("settings not read, defaults: {:?}", e),
 {% else %}
             Ok(_report) => {}
-            Err(_e) => {} // flash read failed: every field at its default
+            Err(_e) => {} // flash read failed, or the crate is on wire w0: every field at its default
 {% endif %}
         }
         this
