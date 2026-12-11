@@ -47,8 +47,8 @@ The generator in `firmware_template_skill/` (template 0.5.0).
   2: 4 × 2 KiB on STM32G0B1), and generates `src/settings.rs`: a `ww_settings` store (WireWeaver STD-32) on
   embassy-stm32's `Flash`, read through `ww_ecc_flash::EccSafeFlash` on G0 / H7 (SRV-19, NMI handler on G0) or
   `BlockingAsync` on parts without flash ECC, with one setting (`label`), writes once a change settles and an erase
-  ahead after each write. The firmware crate declares wire version `w1.0`, as ww_settings stores only groups on a
-  stable line (WireWeaver EVO-99). `--wire-weaver` serves it as `label: ww_user_info::UserInfo`, written before the call
+  ahead after each write. The firmware crate declares wire version `w1.0`, as `#[derive(Settings)]` compiles only
+  groups on a stable line (WireWeaver EVO-99). `--wire-weaver` serves it as `label: ww_user_info::UserInfo`, written before the call
   answers. Builds for the tested matrix. On Portwright B153A (16 Oct 2026, `--ww-transport rtt` through a J-Link,
   needs WireWeaver TR-13): label set over RTT, reloaded after a reset and after a power cut (USB unplugged). H7 and F4 built, not run. Code only for embassy on STM32 without `--bootloader` (TPL-24, TPL-25, TPL-26); elsewhere the
   region is reserved.
