@@ -267,6 +267,7 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "exact_units",
  "ww_indication",
 ]
 

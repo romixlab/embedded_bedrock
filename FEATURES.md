@@ -603,6 +603,12 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   `Fixed::new`, `Index::new`); `bedrock_can::bit_rate` keeps the plain-integer rate for firmware logs. The CAN code
   of the h7can matrix firmware got 178 B smaller. Matrix `h7can` / `g0can` build against wire_weaver 98913ad only
   once the rest of the template has moved to it (P2528#13nov-0117).
+- 🧪 **DEV-20 Strip effects** (`bedrock_led`, feature `strip`, `strip.rs`): rainbow, wave, reactive ripple and colour
+  breath for addressable pixels, next to the LED breath and blink (truekeys lights API). Pure no_std functions of a
+  `Phase` (shared `UnixMicros<u64>` folded onto a `Millis<u32>` period, one 64-bit remainder per frame), the pixel
+  index and parameters, returning a perceptual `Rgb` (u16 per channel); `peak` through `scale` per channel, `Rgb::duty`
+  through gamma 2. Host-tested: phase continuity and period, brightness 0 is black, peak respected, the breath matches
+  `Animation`. Not on a board yet.
 - 📋 **DEV-3 `hw_info` trait**: PCBA name, revision, variant, serial.
 - 📋 **DEV-4 `bootloader` trait**: status and entering the bootloader; the built-in ROM bootloader stays reachable
   through the BOOT0 button even when the firmware fails (PCB rule; the button can double as a user button).
