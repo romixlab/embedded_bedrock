@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
 ### Added
 
 - `bedrock_led` feature `strip`: rainbow, wave, reactive ripple and colour breath for pixel strips, pure functions of shared time (DEV-20).
