@@ -9,6 +9,7 @@ use ww_version::VersionOwned;
 pub const COMPACT_INFO_MAGIC: u32 = 0xB17D_14F0;
 
 #[ww_trait]
+#[effect(read)]
 trait BuildInfo {
     /// [BedrockBuildInfo](crate::BedrockBuildInfo) with some of the fields omitted to save FLASH space
     fn compact() -> RefVec<'i, u8>;

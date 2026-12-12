@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Fixed
+
+- `bedrock_sync` and `bedrock_can` build against wire_weaver's typed details (CLT-93): a common error's `reason` is a `Detail::text`. `bedrock_build_info`'s `BuildInfo` trait declares its effect (`read`), which wire_weaver now requires.
+
 ### Changed
 
 - `bedrock_crash` builds the 376-byte record in place instead of copying it: `boot` needs one record on the stack instead of three (1608 to 816 bytes in a G0 firmware's boot), `capture_fault` and `capture_panic` one instead of two (fault path 870 to about 460 bytes); flash 216 bytes smaller on thumbv6m. New `Record::reset` empties a record in place (ROB-11).

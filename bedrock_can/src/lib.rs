@@ -182,7 +182,7 @@ pub fn capabilities(
 fn invalid(arg: u8, reason: &'static str) -> Error<'static, CanError> {
     Error::Common(CommonError::InvalidArgument {
         arg: Index::new(arg),
-        reason: MaxLen::new_unchecked(reason),
+        reason: Detail::text(reason),
     })
 }
 

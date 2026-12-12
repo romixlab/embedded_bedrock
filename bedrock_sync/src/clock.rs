@@ -172,7 +172,7 @@ impl ClockServer {
         let invalid = |reason| -> CommonError<'static> {
             CommonError::InvalidArgument {
                 arg: Index::new(0),
-                reason: MaxLen::new_unchecked(reason),
+                reason: Detail::text(reason),
             }
         };
         if point.local.prefix != Prefix::Micro {
@@ -272,7 +272,7 @@ impl ClockServer {
         let invalid = |reason| -> CommonError<'static> {
             CommonError::InvalidArgument {
                 arg: Index::new(0),
-                reason: MaxLen::new_unchecked(reason),
+                reason: Detail::text(reason),
             }
         };
         let Some(sources) = sources else {
