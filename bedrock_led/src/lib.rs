@@ -16,6 +16,8 @@
 //!   (active-low option).
 //! - `Indication` (feature `embassy`) is the shared state in a `static` and the task loop; the board's closure
 //!   writes each tick's levels to its channels.
+//! - [strip] (feature `strip`) are per-pixel effects for addressable strips: rainbow, wave, reactive ripple, colour
+//!   breath, pure functions of shared time and pixel index.
 //! - `indication` (feature `ww-indication`) is the bookkeeping behind a `ww_indication::Indication` server.
 //!
 //! All per-tick math is u32, without 64-bit libcalls: the Cortex-M0+ has no 64-bit multiply and no hardware divide.
@@ -29,6 +31,8 @@ pub mod indication;
 mod leds;
 pub mod look;
 mod output;
+#[cfg(feature = "strip")]
+pub mod strip;
 
 #[cfg(feature = "embassy")]
 pub use driver::Indication;
