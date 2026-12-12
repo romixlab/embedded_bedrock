@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "embedded-bedrock"
-version = "0.6.1"
+version = "0.7.0"
 
 [[package]]
 name = "embedded-can"

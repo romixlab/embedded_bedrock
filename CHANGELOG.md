@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Fixed
 
 - `bedrock_sync` and `bedrock_can` build against wire_weaver's typed details (CLT-93): a common error's `reason` is a `Detail::text`. `bedrock_build_info`'s `BuildInfo` trait declares its effect (`read`), which wire_weaver now requires.
