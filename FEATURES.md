@@ -605,8 +605,8 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   once the rest of the template has moved to it (P2528#13nov-0117).
 - 🧪 **DEV-20 Strip effects** (`bedrock_led`, feature `strip`, `strip.rs`): rainbow, wave, reactive ripple and colour
   breath for addressable pixels, next to the LED breath and blink (truekeys lights API). Pure no_std functions of a
-  `Phase` (shared `UnixMicros<u64>` folded onto a `Millis<u32>` period, one 64-bit remainder per frame), the pixel
-  index and parameters, returning a perceptual `Rgb` (u16 per channel); `peak` through `scale` per channel, `Rgb::duty`
+  `Phase` (shared `UnixMicros<u64>` folded onto a `Period`, one 64-bit remainder per frame), the pixel
+  index (`Pixels`, a counted `Pixel` unit; speed `PixelRate`) and parameters; `Period`, `Lifetime` and `Length` cannot be 0, returning a perceptual `Rgb` (u16 per channel); `peak` through `scale` per channel, `Rgb::duty`
   through gamma 2. Host-tested: phase continuity and period, brightness 0 is black, peak respected, the breath matches
   `Animation`. Not on a board yet.
 - 📋 **DEV-3 `hw_info` trait**: PCBA name, revision, variant, serial.

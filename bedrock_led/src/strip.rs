@@ -12,10 +12,63 @@
 //! Times are exact_units: periods and ages [Millis], shared time `UnixMicros<u64>`, the same as bedrock_sync's
 //! `shared_now`. All per-pixel math is u32; the one 64-bit remainder is [Phase::at], once per frame.
 
-use exact_units::Millis;
 use exact_units::origins::UnixMicros;
+use exact_units::prefix::One;
+use exact_units::units::{Per, Second};
+use exact_units::{Fixed, Millis};
 
 use crate::{FULL, ease, scale};
+
+exact_units::unit! {
+    /// A pixel of a strip: a counted thing of its own, so an index, a count and a speed cannot be mixed up with a
+    /// time or a plain number.
+    pub struct Pixel = "px", base;
+}
+
+/// A pixel index or a count of pixels.
+pub type Pixels = Fixed<Pixel, One, u16>;
+/// Pixels per second, a ripple's speed.
+pub type PixelRate = Fixed<Per<Pixel, Second>, One, u16>;
+
+/// Declares a duration or a length that cannot be 0: `new` is the checked constructor, so no effect has to
+/// invent a value for a 0 it was handed.
+macro_rules! non_zero {
+    ($(#[$doc:meta])* $name:ident($inner:ty, $raw:ty)) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+        pub struct $name($inner);
+
+        impl $name {
+            /// `None` for 0.
+            pub const fn new(value: $inner) -> Option<Self> {
+                if value.get() == 0 { None } else { Some(Self(value)) }
+            }
+
+            /// The value, never 0.
+            pub const fn get(self) -> $inner {
+                self.0
+            }
+
+            fn raw(self) -> $raw {
+                self.0.get()
+            }
+        }
+    };
+}
+
+non_zero! {
+    /// The period of an effect: more than 0 ms.
+    Period(Millis<u32>, u32)
+}
+non_zero! {
+    /// How long a ripple lives: more than 0 ms.
+    Lifetime(Millis<u16>, u16)
+}
+non_zero! {
+    /// A number of pixels that cannot be 0: a strip's length, a wavelength, a ring's width.
+    Length(Pixels, u16)
+}
 
 /// A colour as perceptual levels, 0..=65535 per channel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,10 +129,10 @@ pub struct Phase(pub u32);
 
 impl Phase {
     /// The phase at shared time `t` for an effect of `period`, with cycles starting on whole multiples of the period
-    /// since the Unix epoch like [Animation::align](crate::Animation::align). A period of 0 is read as 1 ms.
+    /// since the Unix epoch like [Animation::align](crate::Animation::align).
     /// One 64-bit remainder: call it once per frame, not per pixel.
-    pub fn at(t: UnixMicros<u64>, period: Millis<u32>) -> Self {
-        let period_us = period.get().max(1) as u64 * 1000;
+    pub fn at(t: UnixMicros<u64>, period: Period) -> Self {
+        let period_us = period.raw() as u64 * 1000;
         let pos = t.raw() % period_us;
         // pos < period_us < 2^42: scale in u64, the quotient is below 2^32
         Phase(((pos << 32) / period_us) as u32)
@@ -102,9 +155,11 @@ fn breath_level(phase: Phase) -> u32 {
     ease(if p < 65536 { p } else { 131071 - p })
 }
 
-/// The pixel's share of one turn (Q16) when `count` pixels share it. `count` 0 reads as 1.
-fn spread(index: u16, count: u16) -> u32 {
-    (index as u32 % count.max(1) as u32) * 65536 / count.max(1) as u32
+/// The pixel's share of one turn (Q16) when `count` pixels share it: an index past `count` wraps, the pattern
+/// repeats every `count` pixels.
+fn spread(index: Pixels, count: Length) -> u32 {
+    let count = count.raw() as u32;
+    (index.get() as u32 % count) * 65536 / count
 }
 
 /// Fully saturated colour of `hue` (Q16, one turn), red at 0, green at a third, blue at two thirds, at full level.
@@ -148,17 +203,17 @@ pub fn hue(hue: u32) -> Rgb {
     }
 }
 
-/// Rainbow: the hue turns once per period and `cycles` full rainbows are spread over `count` pixels (0 gives every
-/// pixel the same hue). Pixel `index` runs `index / count * cycles` of a turn ahead.
-pub fn rainbow(phase: Phase, index: u16, count: u16, cycles: u8, peak: u8) -> Rgb {
+/// Rainbow: the hue turns once per period and `cycles` full rainbows are spread over `count` pixels (0 cycles give
+/// every pixel the same hue). Pixel `index` runs `index / count * cycles` of a turn ahead.
+pub fn rainbow(phase: Phase, index: Pixels, count: Length, cycles: u8, peak: u8) -> Rgb {
     let ahead = spread(index, count) * cycles as u32;
     hue(phase.q16().wrapping_add(ahead)).scaled(peak)
 }
 
-/// Wave: a soft band of `colour` travelling along the strip once per period, `wavelength` pixels from crest to crest
-/// (0 reads as 1). Pixel `index` runs `index / wavelength` of a turn behind, so the band moves towards higher
+/// Wave: a soft band of `colour` travelling along the strip once per period, `wavelength` pixels from crest to crest.
+/// Pixel `index` runs `index / wavelength` of a turn behind, so the band moves towards higher
 /// indices.
-pub fn wave(phase: Phase, index: u16, wavelength: u16, colour: Rgb, peak: u8) -> Rgb {
+pub fn wave(phase: Phase, index: Pixels, wavelength: Length, colour: Rgb, peak: u8) -> Rgb {
     let behind = spread(index, wavelength);
     colour
         .times(breath_level(phase.behind(behind)))
@@ -176,32 +231,34 @@ pub fn colour_breath(phase: Phase, colour: Rgb, peak: u8) -> Rgb {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Ripple {
-    pub origin: u16,
+    pub origin: Pixels,
     pub colour: Rgb,
-    pub speed: u16,
-    pub width: u8,
-    pub lifetime: Millis<u16>,
+    pub speed: PixelRate,
+    pub width: Length,
+    pub lifetime: Lifetime,
 }
 
 impl Ripple {
     /// The ripple's colour at pixel `index`, `age` after it started. Black before it starts (`age` is a duration, so
     /// a press in the future is the caller's to skip), after `lifetime`, and outside the ring.
-    pub fn at(&self, index: u16, age: Millis<u32>, peak: u8) -> Rgb {
-        let life = self.lifetime.get().max(1) as u32;
+    pub fn at(&self, index: Pixels, age: Millis<u32>, peak: u8) -> Rgb {
+        let life = self.lifetime.raw() as u32;
         let age = age.get();
-        if age >= life || self.width == 0 {
+        if age >= life {
             return Rgb::BLACK;
         }
-        // age < 65535 ms, speed < 65536 px/s: the product is below 2^32, in thousandths of a pixel
-        let radius = age * self.speed as u32;
-        let dist = index.abs_diff(self.origin) as u32 * 1000;
+        // age < life <= 65535 ms, speed <= 65535 px/s: the product is below 2^32, in thousandths of a pixel
+        let radius = age * self.speed.get() as u32;
+        let dist = index.get().abs_diff(self.origin.get()) as u32 * 1000;
         let delta = radius.abs_diff(dist);
-        let band = self.width as u32 * 1000;
+        let band = self.width.raw() as u32 * 1000;
         if delta >= band {
             return Rgb::BLACK;
         }
         // 1 at the centre of the ring, 0 at its edge: Q12 then Q16, below 2^32 in every step
-        let ring = (((band - delta) << 12) / band) << 4;
+        // the band up to 65535 px wide is 26 bits: both drop the same low bits so that (x << 12) fits u32
+        let drop = (32 - band.leading_zeros()).saturating_sub(20);
+        let ring = ((((band - delta) >> drop) << 12) / (band >> drop)) << 4;
         let fade = FULL - age * FULL / life;
         self.colour
             .times(ease(ring.min(FULL)) * fade / FULL)
@@ -216,14 +273,41 @@ mod tests {
     fn t(us: u64) -> UnixMicros<u64> {
         UnixMicros::from_raw(us)
     }
+    fn px(n: u16) -> Pixels {
+        Pixels::new(n)
+    }
+    fn len(n: u16) -> Length {
+        Length::new(px(n)).unwrap()
+    }
     fn ms(n: u32) -> Millis<u32> {
         Millis::new(n)
     }
     fn at_ms(n: u64, period: u32) -> Phase {
-        Phase::at(t(n * 1000), ms(period))
+        Phase::at(t(n * 1000), Period::new(ms(period)).unwrap())
     }
     const WHITE: Rgb = Rgb::from_u8(255, 255, 255);
     const RED: Rgb = Rgb::from_u8(255, 0, 0);
+
+    #[test]
+    fn zero_is_refused_by_the_types() {
+        assert!(Period::new(ms(0)).is_none());
+        assert!(Lifetime::new(Millis::new(0)).is_none());
+        assert!(Length::new(px(0)).is_none());
+        assert_eq!(Length::new(px(3)).unwrap().get(), px(3));
+    }
+
+    #[test]
+    fn wide_ring_does_not_overflow() {
+        let r = Ripple {
+            origin: px(0),
+            colour: WHITE,
+            speed: PixelRate::new(1),
+            width: len(60000),
+            lifetime: Lifetime::new(Millis::new(1000)).unwrap(),
+        };
+        assert!(r.at(px(30000), ms(10), 255).g > 20000);
+        assert!(r.at(px(0), ms(10), 255).g > 60000);
+    }
 
     #[test]
     fn phase_has_the_period() {
@@ -252,9 +336,9 @@ mod tests {
 
     #[test]
     fn rainbow_is_continuous_and_periodic() {
-        let mut last = rainbow(at_ms(0, 3000), 5, 30, 1, 255);
+        let mut last = rainbow(at_ms(0, 3000), px(5), len(30), 1, 255);
         for n in 1..=3000 {
-            let c = rainbow(at_ms(n, 3000), 5, 30, 1, 255);
+            let c = rainbow(at_ms(n, 3000), px(5), len(30), 1, 255);
             // 1 ms of a 3 s turn moves a hue by 6 / 3000 of the range: no jumps, wrap included
             for (a, b) in [(last.r, c.r), (last.g, c.g), (last.b, c.b)] {
                 assert!((a as i32 - b as i32).abs() < 300, "{n}: {last:?} {c:?}");
@@ -262,29 +346,34 @@ mod tests {
             last = c;
         }
         assert_eq!(
-            rainbow(at_ms(0, 3000), 5, 30, 1, 255),
-            rainbow(at_ms(3000, 3000), 5, 30, 1, 255)
+            rainbow(at_ms(0, 3000), px(5), len(30), 1, 255),
+            rainbow(at_ms(3000, 3000), px(5), len(30), 1, 255)
         );
     }
 
     #[test]
     fn rainbow_runs_across_the_strip() {
         let p = Phase(0);
-        assert_eq!(rainbow(p, 0, 30, 1, 255), RED);
+        assert_eq!(rainbow(p, px(0), len(30), 1, 255), RED);
         // a third of the strip is green, two thirds blue
-        assert_eq!(rainbow(p, 10, 30, 1, 255).g, 65535);
-        assert!(rainbow(p, 20, 30, 1, 255).b >= 65534);
+        assert_eq!(rainbow(p, px(10), len(30), 1, 255).g, 65535);
+        assert!(rainbow(p, px(20), len(30), 1, 255).b >= 65534);
         // two rainbows: pixel 15 of 30 is back at red
-        assert!(rainbow(p, 15, 30, 2, 255).r >= 65534);
+        assert!(rainbow(p, px(15), len(30), 2, 255).r >= 65534);
         // no cycles or no pixels: one hue
-        assert_eq!(rainbow(p, 7, 30, 0, 255), rainbow(p, 0, 30, 0, 255));
-        assert_eq!(rainbow(p, 7, 0, 3, 255), RED);
+        assert_eq!(
+            rainbow(p, px(7), len(30), 0, 255),
+            rainbow(p, px(0), len(30), 0, 255)
+        );
     }
 
     #[test]
     fn rainbow_phase_moves_the_hue() {
         // a third of a period on, red has become green
-        assert_eq!(rainbow(Phase(u32::MAX / 3 + 1), 0, 30, 1, 255).g, 65535);
+        assert_eq!(
+            rainbow(Phase(u32::MAX / 3 + 1), px(0), len(30), 1, 255).g,
+            65535
+        );
     }
 
     #[test]
@@ -302,7 +391,7 @@ mod tests {
     fn wave_period_and_travel() {
         let colour = Rgb::from_u8(0, 200, 255);
         // the band is at pixel 0 at phase 1/2 and one wavelength later, at the same pixel again
-        let at = |n, i| wave(at_ms(n, 2000), i, 10, colour, 255);
+        let at = |n, i| wave(at_ms(n, 2000), px(i), len(10), colour, 255);
         assert_eq!(at(0, 3), at(2000, 3));
         assert_eq!(at(777, 3), at(777 + 2000 * 9, 3));
         // dark at phase 0 on pixel 0, brightest half a period later
@@ -318,9 +407,9 @@ mod tests {
 
     #[test]
     fn wave_is_continuous() {
-        let mut last = wave(at_ms(0, 1000), 3, 12, WHITE, 255);
+        let mut last = wave(at_ms(0, 1000), px(3), len(12), WHITE, 255);
         for n in 1..=1000 {
-            let c = wave(at_ms(n, 1000), 3, 12, WHITE, 255);
+            let c = wave(at_ms(n, 1000), px(3), len(12), WHITE, 255);
             assert!((c.g as i32 - last.g as i32).abs() < 700, "{n}");
             last = c;
         }
@@ -350,24 +439,24 @@ mod tests {
     #[test]
     fn brightness_zero_is_black() {
         let r = Ripple {
-            origin: 3,
+            origin: px(3),
             colour: WHITE,
-            speed: 20,
-            width: 3,
-            lifetime: Millis::new(1000),
+            speed: PixelRate::new(20),
+            width: len(3),
+            lifetime: Lifetime::new(Millis::new(1000)).unwrap(),
         };
         for n in (0..3000).step_by(7) {
             let p = at_ms(n, 3000);
             for i in 0..30 {
-                assert!(rainbow(p, i, 30, 1, 0).is_black());
-                assert!(wave(p, i, 10, WHITE, 0).is_black());
+                assert!(rainbow(p, px(i), len(30), 1, 0).is_black());
+                assert!(wave(p, px(i), len(10), WHITE, 0).is_black());
                 assert!(colour_breath(p, WHITE, 0).is_black());
-                assert!(r.at(i, ms(n as u32 % 900), 0).is_black());
+                assert!(r.at(px(i), ms(n as u32 % 900), 0).is_black());
             }
         }
         // and a black colour stays black at full peak
         assert!(colour_breath(at_ms(1500, 3000), Rgb::BLACK, 255).is_black());
-        assert!(wave(at_ms(1000, 2000), 0, 10, Rgb::BLACK, 255).is_black());
+        assert!(wave(at_ms(1000, 2000), px(0), len(10), Rgb::BLACK, 255).is_black());
     }
 
     #[test]
@@ -378,7 +467,7 @@ mod tests {
                 .flat_map(|n| {
                     let p = at_ms(n, 3000);
                     (0..30).flat_map(move |i| {
-                        let c = rainbow(p, i, 30, 1, peak);
+                        let c = rainbow(p, px(i), len(30), 1, peak);
                         [c.r, c.g, c.b]
                     })
                 })
@@ -396,7 +485,7 @@ mod tests {
         assert_eq!(d[0], d[1]);
         // never above the peak for any effect
         for n in (0..2000).step_by(3) {
-            let w = wave(at_ms(n, 2000), 4, 10, WHITE, 100);
+            let w = wave(at_ms(n, 2000), px(4), len(10), WHITE, 100);
             assert!(w.g as u32 <= scale(FULL, 100));
         }
     }
@@ -405,13 +494,13 @@ mod tests {
     #[test]
     fn ripple_travels_and_fades() {
         let r = Ripple {
-            origin: 10,
+            origin: px(10),
             colour: RED,
-            speed: 10,
-            width: 2,
-            lifetime: Millis::new(2000),
+            speed: PixelRate::new(10),
+            width: len(2),
+            lifetime: Lifetime::new(Millis::new(2000)).unwrap(),
         };
-        let at = |i, age| r.at(i, ms(age), 255);
+        let at = |i, age| r.at(px(i), ms(age), 255);
         // at the start the ring is on the origin, nothing farther away
         assert!(at(10, 0).r > 60000);
         assert!(at(14, 0).is_black());
@@ -425,7 +514,7 @@ mod tests {
         // the ring is soft: a pixel next to the centre is dimmer
         assert!(at(21, 1000).r < left.r && at(21, 1000).r > 0);
         // gone after its lifetime, and never lit beyond width
-        assert!(r.at(20, ms(2000), 255).is_black());
+        assert!(r.at(px(20), ms(2000), 255).is_black());
         assert!(at(23, 1000).is_black());
         // the ring moves out: pixel 15 lights up around 0.5 s, not at 0
         let lit: Vec<u32> = (0..2000)
@@ -441,16 +530,16 @@ mod tests {
     #[test]
     fn ripple_fades_monotonic_at_the_centre() {
         let r = Ripple {
-            origin: 0,
+            origin: px(0),
             colour: WHITE,
-            speed: 0,
-            width: 3,
-            lifetime: Millis::new(1000),
+            speed: PixelRate::new(0),
+            width: len(3),
+            lifetime: Lifetime::new(Millis::new(1000)).unwrap(),
         };
         // speed 0: the ring stays on the origin and only fades
         let mut last = u16::MAX;
         for a in 0..1000 {
-            let c = r.at(0, ms(a), 255).g;
+            let c = r.at(px(0), ms(a), 255).g;
             assert!(c <= last, "{a}");
             last = c;
         }
@@ -460,20 +549,20 @@ mod tests {
     #[test]
     fn nothing_overflows_at_the_extremes() {
         let r = Ripple {
-            origin: 0,
+            origin: px(0),
             colour: WHITE,
-            speed: u16::MAX,
-            width: u8::MAX,
-            lifetime: Millis::new(u16::MAX),
+            speed: PixelRate::new(u16::MAX),
+            width: len(u16::MAX),
+            lifetime: Lifetime::new(Millis::new(u16::MAX)).unwrap(),
         };
         for age in [0, 1, 65534, 65535, u32::MAX] {
             for i in [0, 1, u16::MAX] {
-                let _ = r.at(i, ms(age), 255);
+                let _ = r.at(px(i), ms(age), 255);
             }
         }
-        let _ = Phase::at(t(u64::MAX >> 2), ms(0));
-        let _ = Phase::at(t(u64::MAX), ms(u32::MAX));
-        let _ = rainbow(Phase(u32::MAX), u16::MAX, 0, u8::MAX, 255);
-        let _ = wave(Phase(u32::MAX), u16::MAX, 0, WHITE, 255);
+        let _ = Phase::at(t(u64::MAX >> 2), Period::new(ms(1)).unwrap());
+        let _ = Phase::at(t(u64::MAX), Period::new(ms(u32::MAX)).unwrap());
+        let _ = rainbow(Phase(u32::MAX), px(u16::MAX), len(1), u8::MAX, 255);
+        let _ = wave(Phase(u32::MAX), px(u16::MAX), len(1), WHITE, 255);
     }
 }
