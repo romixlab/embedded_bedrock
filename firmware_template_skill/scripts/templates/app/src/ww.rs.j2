@@ -99,7 +99,7 @@ use rtt_target::{DownChannel, UpChannel};
 {% endif %}
 use static_cell::StaticCell;
 use wire_weaver::prelude::*;
-use wire_weaver::{MessageSink, WireWeaverAsyncApiBackend};
+use wire_weaver::{EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
 {% if ww.usb %}
   {% set usb_ids = "vid" in o.hw.get("usb", {}) %}
   {% if ww.bedrock_usb %}
@@ -480,10 +480,11 @@ mod server_impl {
 
 impl WireWeaverAsyncApiBackend for ServerState {
     type Medium = ();
+    type Lock = NoopRawMutex;
 
     async fn process_bytes<'a>(
         &mut self,
-        out: &mut EventWriter<'_, impl MessageSink>,
+        out: &mut EventQueue<'_, Self::Lock>,
         medium: (),
         data: &[u8],
         scratch: &'a mut [u8],

@@ -56,7 +56,7 @@ impl CanState {
 
 fn wrong_state(reason: &'static str) -> Error<'static, CanError> {
     Error::Common(CommonError::WrongState {
-        reason: MaxLen::new_unchecked(reason),
+        reason: Detail::text(reason),
     })
 }
 

@@ -15,13 +15,17 @@ use ww_api::prelude::*;
 pub trait {{ ww.trait }} {
 {% if s.leds %}
     /// {{ s.led.First }} solid on (`leds` shows it until another mode)
+    #[effect(actuate)]
     fn led_on();
     /// {{ s.led.First }} off (`leds` shows it until another mode)
+    #[effect(actuate)]
     fn led_off();
 {% else %}
     /// Turn the LED on
+    #[effect(actuate)]
     fn led_on();
     /// Turn the LED off
+    #[effect(actuate)]
     fn led_off();
 {% endif %}
 
@@ -147,9 +151,11 @@ pub trait Dfu {
 pub trait Settings {
     /// The LED after boot: on (`true`) or off, default off
     #[errors(CommonError(Fault))]
+    #[effect(persist)]
     property!(rw led_at_boot: bool);
     /// Every setting back to its default, the label too
     #[errors(CommonError(Fault))]
+    #[effect(persist, destructive)]
     fn reset();
 }
 {% endif %}

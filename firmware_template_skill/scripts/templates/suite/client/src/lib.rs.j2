@@ -514,7 +514,7 @@ impl {{ T }} {
     }
 
     /// The API, link and protocol versions the board reported when connecting.
-    pub fn info(&self) -> &DeviceApiInfo {
+    pub fn info(&self) -> DeviceApiInfo {
         self.raw.cmd.info()
     }
 
