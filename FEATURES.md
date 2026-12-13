@@ -496,6 +496,11 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   the `ww` function, `bedrock_usb::InterruptHandler` in `bind_interrupts!` (shared with UCPD on the G0's
   `USB_UCPD1_2`). Default stays `embassy`; matrix entries for both (`g0usbm`, `g0usbb`). Generator: `bedrock_gen.py` (`--usb-stack`),
   `templates/app/src/ww.rs.j2`; builds, not yet run on hardware (USBD-7, portwright FW-66).
+- 🧪 **TPL-84 Stored label in the USB interface string**: with `--settings`, `--wire-weaver` and USB, `start()` in
+  `src/ww.rs` appends the label to `server_impl::API_ID` (`wire_weaver::api_id::with_label`), so `ww list` shows it
+  without opening the device, on embassy-usb and on bedrock_usb (`Str::Runtime`). A label set later shows after the
+  next boot. `templates/app/src/ww.rs.j2`, matrix entries `g0set`, `g0setm`, `g0usbbs`, `h725rb`, `pico`, `report`;
+  builds, not yet run on hardware.
 - 📋 **TPL-29 embassy main for RP, nRF and ESP**: `--embassy main` dies for them (`cmd_new`); main renamed RP API
   too (`pads::vals::Drive::_8mA`, `embassy_rp::mode::Blocking`, seen porting rePort, usb_io_fw).
 - ✅ **TPL-33 Errata note**: `new` prints where the chip's errata sheet is (`errata_note()`: STM32 from stm32-data's

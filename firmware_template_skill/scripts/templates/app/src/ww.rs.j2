@@ -98,6 +98,9 @@ use embassy_time::Timer;
 use rtt_target::{DownChannel, UpChannel};
 {% endif %}
 use static_cell::StaticCell;
+{% if ww.usb and settings %}
+use wire_weaver::api_id::{USB_STRING_MAX_CHARS, with_label};
+{% endif %}
 use wire_weaver::prelude::*;
 use wire_weaver::{EventQueue, NoopRawMutex, WireWeaverAsyncApiBackend};
 {% if ww.usb %}
@@ -506,6 +509,11 @@ fn link_config() -> LinkConfig<'static> {
         ww_client_server::COMPACT_VERSION,
     )
 }
+{% if ww.usb and settings %}
+
+/// The USB interface string: `server_impl::API_ID` and the stored label, built once at boot ([start])
+static API_ID_BUF: StaticCell<[u8; USB_STRING_MAX_CHARS]> = StaticCell::new();
+{% endif %}
 {% if ww.usb and ww.bedrock_usb %}
   {% set u = ww.stm32_usb %}
 
@@ -529,7 +537,11 @@ const DEVICE: Device = Device {
             {{ ww.krate }}::{{ ww.gid }}.version.minor.0,
             {{ ww.krate }}::{{ ww.gid }}.version.patch.0
         ),
+  {% if settings %}
+        api_id: Str::Runtime, // with the stored label, see [Strings]
+  {% else %}
         api_id: Str::Const(server_impl::API_ID),
+  {% endif %}
     }],
   {% if usb_ids %}
     ..Device::new({{ "0x%04x" | format(o.hw.usb.vid) }}, {{ "0x%04x" | format(o.hw.usb.pid) }})
@@ -549,6 +561,24 @@ pub type UsbDriver = Driver<Desc, Mmio>;
 
 const MAX_USB_PACKET_LEN: usize = 64; // Full Speed
 
+  {% if settings %}
+/// EP0's string requests the descriptors leave to the firmware: the serial number (the chip's unique id in hex) and
+/// the WireWeaver interface's API id with the stored label.
+struct Strings {
+    api_id: &'static str,
+}
+
+impl bedrock_usb::control::Handler for Strings {
+    fn string(&self, index: u8) -> Option<&str> {
+        match index {
+            bedrock_usb::desc::STRING_SERIAL => Some(embassy_stm32::uid::uid_hex()),
+            // the WireWeaver function has the device's only interface string
+            bedrock_usb::desc::STRING_FIRST_INTERFACE => Some(self.api_id),
+            _ => None,
+        }
+    }
+}
+  {% else %}
 /// EP0's string requests the descriptors leave to the firmware: the serial number, the chip's unique id in hex.
 struct Strings;
 
@@ -557,6 +587,7 @@ impl bedrock_usb::control::Handler for Strings {
         (index == bedrock_usb::desc::STRING_SERIAL).then(embassy_stm32::uid::uid_hex)
     }
 }
+  {% endif %}
 
 type UsbDevice = Usb<Desc, Driver<Desc, Mmio>, Strings>;
 type UsbSender = Sender<BulkIn<Mmio, 2, Double>, embassy_time::Duration>;
@@ -595,7 +626,18 @@ pub fn start(spawner: Spawner, driver: UsbDriver, state: ServerState) {
     let out = driver.bulk_out::<1, Double>();
     let inp = driver.bulk_in::<2, Double>();
     driver.connect();
+  {% if settings %}
+    // `ww list` shows this string without opening the device: the API and the label stored in flash. The host reads it
+    // when the device enumerates, so a label set later shows after the next boot.
+    let api_id = with_label(
+        server_impl::API_ID,
+        &state.settings.get().label,
+        API_ID_BUF.init([0; USB_STRING_MAX_CHARS]),
+    );
+    let usb = USB.init(Usb::new(driver, Strings { api_id }));
+  {% else %}
     let usb = USB.init(Usb::new(driver, Strings));
+  {% endif %}
 
     let buffers = SERVER_BUFFERS.init(ServerBuffers {
         rx: RxBuffer::new(),
@@ -736,8 +778,18 @@ pub fn start(spawner: Spawner, driver: UsbDriver, state: ServerState) {
   {% if t.family == "rp" %}
     let serial = state.serial;
   {% endif %}
+  {% if settings %}
+    // `ww list` shows this string without opening the device: the API and the label stored in flash. The host reads it
+    // when the device enumerates, so a label set later shows after the next boot.
+    let api_id = with_label(
+        server_impl::API_ID,
+        &state.settings.get().label,
+        API_ID_BUF.init([0; USB_STRING_MAX_CHARS]),
+    );
+  {% else %}
     // server_impl::API_ID is reported in a USB string descriptor, `ww list` shows it without opening the device.
     // A user label (e.g. loaded from flash) can be added with wire_weaver::api_id::with_label().
+  {% endif %}
 {% set db = t.family == "stm32" and o.embassy == "main" and u.double_buffer %}
   {% if db %}
     // Double-buffered bulk endpoints (embassy-rs/embassy#7275): {{ u.periph }} takes the next packet while the last one
@@ -748,7 +800,7 @@ pub fn start(spawner: Spawner, driver: UsbDriver, state: ServerState) {
         USB_BUFFERS.init(UsbBuffers::default()),
         UsbTimings::{{ "hs" if hs else "fs" }}_higher_speed(),
         link_config(),
-        server_impl::API_ID,
+        {{ "api_id" if settings else "server_impl::API_ID" }},
 {% if usb_ids %}
         UsbIds {
             vid: {{ "0x%04x" | format(o.hw.usb.vid) }},

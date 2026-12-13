@@ -76,7 +76,7 @@ impl ServerState {
 {% if d.label %}
 
 // ww_user_info::UserInfo at device.label: the name a user gives this unit. A write is in flash before the call
-// answers, and the flash is written only when the name changed.
+// answers, and the flash is written only when the name changed.{{ " The USB interface\n// string (`start` in ww.rs) has it from the next boot on." if ww.usb else "" }}
 impl ServerState {
     pub(super) async fn set_device_label_name(
         &mut self,

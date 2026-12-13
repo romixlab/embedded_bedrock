@@ -10,6 +10,12 @@ or options; purely internal refactors only need a line under the next version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+- With `--settings`, `--wire-weaver` and `--ww-transport usb`, the USB interface string carries the label from the settings store (`ww:<crate>@<ver> h=<hash> l=<label>`), so `ww list` shows it without opening the device (TPL-84). `src/ww.rs` builds it at boot with `wire_weaver::api_id::with_label`, for both `--usb-stack` values. Without `--settings` or over RTT the output is unchanged.
+
+  Upgrade notes (firmware with `--settings`, `--wire-weaver` and USB): in `src/ww.rs` add `use wire_weaver::api_id::{USB_STRING_MAX_CHARS, with_label};` and `static API_ID_BUF: StaticCell<[u8; USB_STRING_MAX_CHARS]> = StaticCell::new();`. In `start()`, before `state` moves into `server_task`, add `let api_id = with_label(server_impl::API_ID, &state.settings.get().label, API_ID_BUF.init([0; USB_STRING_MAX_CHARS]));` and pass `api_id` to `usb_init*` instead of `server_impl::API_ID`. With `--usb-stack bedrock`: `api_id: Str::Runtime` in `DEVICE`, `struct Strings { api_id: &'static str }`, which answers `bedrock_usb::desc::STRING_FIRST_INTERFACE` with it, and `Usb::new(driver, Strings { api_id })`. A firmware that added other interface strings in front takes the index of the WireWeaver interface instead. Costs 126 bytes of RAM. No answers/options involved. Hardware test: set a label, reset, `ww list` shows it; with an empty label the string is as before.
+
 - `build.rs` passes its stdout to `ww_firmware_info::build::emit`, which writes to a given writer since ww_stdlib c5c0602.
 
   Upgrade notes (firmware with `--wire-weaver`): in `build.rs`, `ww_firmware_info::build::emit();` becomes `ww_firmware_info::build::emit(std::io::stdout().lock()).unwrap();`. Without it the firmware does not build against the new ww_stdlib. No hardware test needed.
