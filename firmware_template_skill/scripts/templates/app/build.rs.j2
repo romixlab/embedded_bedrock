@@ -58,7 +58,7 @@ fn main() {
 {% if o.ww and not bootloader %}
 
     // Name, version, git commit and build time for ww_firmware_info::firmware_summary!() (FirmwareInfo in src/ww.rs)
-    ww_firmware_info::build::emit();
+    ww_firmware_info::build::emit(std::io::stdout().lock()).unwrap();
 {% endif %}
 {% if o.build_info %}
 

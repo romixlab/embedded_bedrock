@@ -10,6 +10,10 @@ or options; purely internal refactors only need a line under the next version.
 
 ## [Unreleased]
 
+- `build.rs` passes its stdout to `ww_firmware_info::build::emit`, which writes to a given writer since ww_stdlib c5c0602.
+
+  Upgrade notes (firmware with `--wire-weaver`): in `build.rs`, `ww_firmware_info::build::emit();` becomes `ww_firmware_info::build::emit(std::io::stdout().lock()).unwrap();`. Without it the firmware does not build against the new ww_stdlib. No hardware test needed.
+
 - Generated firmware and host crates build against wire_weaver main again (`#[effect]` required, SRV-66 event queue, CLT-93 typed details, CLT-77 stream sessions). The API crate declares effects: `led_on` / `led_off` `actuate`, `Settings::led_at_boot` `persist`, `Settings::reset` `persist, destructive`. `ServerState`'s backend takes `&mut EventQueue<'_, Self::Lock>` with `type Lock = NoopRawMutex`. Common errors' `reason` is `Detail::text(..)`. The client's `info()` returns `DeviceApiInfo` by value, and the log stream reads `session.ended` from `StreamEvent::Resumed`.
 
   Upgrade notes (firmware with `--wire-weaver`): add the four `#[effect(..)]` lines to the API crate and save a new snapshot (`ww api check` names the bump). In `src/ww.rs`, import `EventQueue` and `NoopRawMutex` from `wire_weaver` instead of `MessageSink`, add `type Lock = NoopRawMutex;` and change `process_bytes`' `out` to `&mut EventQueue<'_, Self::Lock>`. In `src/ww/leds.rs`, `src/ww/clock.rs` and `src/ww/can.rs`, `reason: MaxLen::new_unchecked(..)` becomes `reason: Detail::text(..)`. With `--host`: `info()` returns `DeviceApiInfo` (callers pass `&info`), and `device.rs` matches `StreamEvent::Resumed { cursor, session, .. }` with `session.ended`. Needs embedded_bedrock with the same fix for `bedrock_sync`. Wire unchanged, no hardware test needed.
