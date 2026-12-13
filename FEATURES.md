@@ -245,6 +245,9 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   a revision added later is appended, an additive API change. The matrix's `api-evolve` build (`matrix_api_evolve()`)
   regenerates the API with one more revision and runs `ww api check`: at the end compatible, in front breaking. Needs a
   `ww` from wire_weaver 668483bd or newer (EVO-10, the checker knows the catch-all).
+- 🐛 **TPL-85 `api-evolve` fails for `g0usb` and `h743`**: `ww api check` (ww 0.5.2) refuses the revision added at the
+  end (`SiliconRevision::Next added, which needs a new wire revision: w1.1 or later`). `matrix_api_evolve()` bumps only
+  the crate's patch version, not `[package.metadata.wire_weaver] wire`.
 - 🧪 **TPL-55 Chip variant on RP**: `device.variant` of an RP2040 / RP2350 `--wire-weaver` firmware
   (`variant_context()` kind "rp", `RP_VARIANT` in `bedrock_gen.py`): `Variant { part, rev_id, rom_version, revision,
   package }` from SYSINFO CHIP_ID (PART, REVISION), the bootrom's version byte at 0x00000013 and, on RP2350, PACKAGE_SEL
