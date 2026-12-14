@@ -124,13 +124,15 @@ Appendix D of the RP2350 datasheet lists one erratum on the XIP cache, RP2350-E1
 
 After a power cut, a flash word may have an ECC error that cannot be corrected. Reading it raises a non-maskable interrupt (RM0444 Rev 6, section 3.3.3). Wrap the driver in `ww_ecc_flash`, which reads such words as zeros (check FLS-1). The store then sees a damaged header and ignores it.
 
+A place for a header copy can read as erased and still refuse to be programmed, because its word was programmed before the power failed (RM0444 Rev 6, section 3.3.8). The store reads every copy back. If the copy is not there, the store counts it in `Counters::header_copies_failed` and takes the next place.
+
 Dual-bank parts have erratum ES0548 2.2.10: prefetch can fail on a branch between banks. Data in the second bank is explicitly listed there as safe.
 
 ### STM32H7
 
 Uncorrectable ECC errors raise a bus error (RM0468 Rev 3, section 4.7.7), so the driver needs `ww_ecc_flash` here too. The errata sheet ES0491 Rev 9 (STM32H72x and STM32H73x) lists no limitation of the embedded flash interface.
 
-An erase sector has 128 KiB, so the two slots take at least 256 KiB, whatever the size of the document. Code that runs from the same bank stops during an erase. Keep the region out of the data cache, or invalidate the cache after each write, before you use memory-mapped reads.
+An erase sector has 128 KiB, so the two slots take at least 256 KiB, whatever the size of the document. Code that runs from the same bank stops during an erase. The factory constants in system memory, such as the unique ID and the calibration values, belong to bank 1. Reading them waits too while bank 1 is erased ([STM32 gotcha 285](http://www.efton.sk/STM32/gotcha/g285.html)). Keep the region out of the data cache, or invalidate the cache after each write, before you use memory-mapped reads.
 
 ## Using the crate
 

@@ -2,6 +2,7 @@
 
 use bedrock_slot_store::{Crc32c, Error, Slot, SlotState, SlotStore};
 use embassy_futures::block_on;
+use embedded_storage_async::nor_flash::NorFlash;
 use exact_units::Bytes;
 use ww_settings::fake_flash::FakeFlash;
 
@@ -213,5 +214,31 @@ fn a_weak_header_copy_is_repaired_before_the_other_slot_goes() {
             };
             assert_eq!(scan(&later).0.as_ref(), expected, "{torn} {by_begin}");
         }
+    }
+}
+
+/// On flash with ECC, a place can read as erased and still refuse to be programmed: its word was programmed before, with
+/// ones or by a supply that was already failing.
+#[test]
+fn a_repair_passes_over_a_place_that_only_reads_as_erased() {
+    let (old, new) = (document(1, 60), document(2, 50));
+    let mut weak = image(&old, &new);
+    weak[SLOT_LEN + 64..SLOT_LEN + 256].fill(0xff);
+    for spoiled in 0..4 {
+        let mut flash = Flash::from_image(0, &weak);
+        let mut buffer = [0; 64];
+        block_on(async {
+            for place in 1..=spoiled {
+                let at = (SLOT_LEN + place * 64) as u32;
+                flash.write(at, &[0xff; 8]).await.unwrap();
+            }
+            let mut store = SlotStore::new(&mut flash, REGION, &mut buffer).unwrap();
+            store.begin(Bytes::new(10)).await.unwrap();
+            let counters = store.counters();
+            assert_eq!(counters.header_copies_failed, spoiled as u32);
+            assert_eq!(counters.headers_repaired, u32::from(spoiled < 3));
+            assert_eq!(counters.weak_headers, u32::from(spoiled == 3));
+        });
+        assert_eq!(scan(flash.image()).0.as_ref(), Some(&new), "{spoiled}");
     }
 }
