@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
 ### Added
 
 - `bedrock_slot_store`: one large document (a keymap, a calibration table) in two flash slots, whole after a power cut (ROB-15).
