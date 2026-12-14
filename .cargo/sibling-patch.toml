@@ -23,6 +23,8 @@ ww_link = { path = "../wire_weaver/ww_link" }
 ww_local_socket = { path = "../wire_weaver/ww_local_socket" }
 ww_lz4 = { path = "../wire_weaver/ww_lz4" }
 ww_self = { path = "../wire_weaver/ww_self" }
+ww_settings = { path = "../wire_weaver/ww_settings/ww_settings" }
+ww_settings_derive = { path = "../wire_weaver/ww_settings/ww_settings_derive" }
 ww_snapshots = { path = "../wire_weaver/ww_snapshots" }
 ww_stream = { path = "../wire_weaver/ww_stream" }
 ww_tap = { path = "../wire_weaver/ww_tap" }

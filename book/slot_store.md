@@ -1,6 +1,6 @@
-# Slot store: one large document that survives a power cut
+# Slot store: a document that survives power cuts
 
-Some data is too large for a settings record and too valuable to lose: a keymap, a calibration table, an image. The crate `bedrock_slot_store` keeps one such document in the flash memory of a microcontroller. A power cut at any moment leaves either the old document or the new one, whole.
+Some data is too large for a settings record and too valuable to lose. Examples are a keymap, a calibration table, or an image. The crate `bedrock_slot_store` keeps one such document in the flash memory of a microcontroller. A power cut at any moment leaves either the old document or the new one, whole.
 
 This page describes how the data lies in flash, why each step happens in its order, and how to use the crate on an RP2350, an STM32G0, and an STM32H7.
 
@@ -42,7 +42,7 @@ A header copy has this layout:
 | 20 | 8 | reserved | 0 |
 | 28 | 4 | header crc | CRC-32C of bytes 0 to 27 |
 
-The field `document` leaves room for a region that holds several documents. The magic, the format version, and the header checksum stay at their offsets in every later format, so that old firmware can recognise a newer slot and leave it alone.
+The field `document` leaves room for a region that holds several documents. The magic, the format version, and the header checksum stay at their offsets in every later format. Old firmware can therefore recognise a newer slot and leave it alone.
 
 CRC-32C is the Castagnoli polynomial, in the form that iSCSI uses. Its value for the text `123456789` is `0xE3069283`.
 
@@ -57,11 +57,11 @@ The manuals explain what a second write would do:
 
 ## Writing a new document
 
-1. `begin(len)` checks that the document fits. It also strengthens the active slot's header if a power cut had left it weak (see below).
+1. `begin(len)` checks that the document fits. It also repairs the active slot's header if a power cut had left it weak (see below).
 2. `erase_step()` erases one sector per call, starting with the sector that holds the header. Only the sectors the new document needs are erased. The firmware answers its other work between two calls.
 3. `write(chunk)` appends bytes in order. Chunks may have any length. The store collects them in its buffer and programs whole buffers, so each QSPI page is programmed once.
 4. `verify(crc)` programs the rest, reads the whole document back from flash, and compares its checksum with the one the sender gave. The firmware may now decode the document and refuse it. Nothing has switched yet.
-5. `commit(crc)` runs the same check if `verify` did not, then writes header copy 0, reads it back, writes copy 1, and reads that back. The first header copy is the moment of the switch.
+5. `commit(crc)` runs the same check if `verify` did not. Then it writes header copy 0 and reads it back, and does the same with copy 1. The first header copy is the moment of the switch.
 
 A sector is erased even if it reads as erased. A power cut during an erase can leave cells that read as erased today and differently tomorrow.
 
@@ -71,11 +71,13 @@ A power cut can also strike while a header copy is being written. Its cells may 
 
 The store prevents this in two ways. A commit writes two copies. In addition, `begin` reads both slots again and counts the valid header copies of the active one before anything is erased. If there are fewer than two, it writes another copy into a place that is still erased and reads it back.
 
+The same repair is available as `repair()`. Call it once after the start, when the supply is stable. Without it, a weak copy could fail while no upload happens, and the previous document would become active again.
+
 The four places allow two interrupted repairs after an interrupted commit. If no place is left, the upload goes on with the copy that just read correctly, and `Counters::weak_headers` records it.
 
 ## What happens at start
 
-`scan()` reads both slots and never writes. A slot is valid if one of its header copies has a correct magic and checksum, if its length fits, and if the document's checksum is correct. If both slots are valid, the one with the higher sequence number is active.
+`scan()` reads both slots and never writes. A slot is valid if one of its header copies has a correct magic and checksum. The length in it must fit, and the document's checksum must be correct. If both slots are valid, the one with the higher sequence number is active.
 
 The table lists every moment at which the power can fail, with slot 0 active and an upload into slot 1:
 
@@ -87,9 +89,9 @@ The table lists every moment at which the power can fail, with slot 0 active and
 | While header copy 0 is written | Whole | Header missing or torn | Slot 0 |
 | Same, but the copy happens to read correctly | Whole | Whole | Slot 1 |
 | While header copy 1 is written | Whole | Whole, one copy | Slot 1 |
-| While `begin` repairs the active header | Whole, one copy | Previous document | Slot 0 |
+| While `begin` or `repair` adds a header copy | Whole, one copy | Previous document | Slot 0 |
 
-The sequence number of a new document is one more than the highest one found in any valid header, even if that header's document is damaged. Sequence numbers are compared so that the step from 4294967295 to 0 counts as newer.
+The sequence number of a new document is one more than the highest one found in any valid header. This holds even if that header's document is damaged. Sequence numbers are compared so that the step from 4294967295 to 0 counts as newer.
 
 ## Errors the store refuses to guess about
 
@@ -98,9 +100,9 @@ The sequence number of a new document is one more than the highest one found in 
 
 In both cases `erase_all()` is the way out. It discards everything, so the firmware must call it only on an explicit request.
 
-An error during an upload drops that upload and leaves the active document as it was. One case deserves attention: if `commit` returns an error after it started to write headers, the new document may still turn out to be active after a restart. This equals a power cut at the same moment.
+An error during an upload drops that upload and leaves the active document as it was. There is one special case. If `commit` fails after it started to write headers, the new document may still be active after a restart. This equals a power cut at the same moment.
 
-Every error is counted in `Counters`, as are damaged headers and documents found by `scan`.
+Every error an operation returns is counted in `Counters`, as are damaged headers and documents found by `scan`.
 
 ## Flash requirements
 
@@ -112,9 +114,9 @@ The store works on any driver with the `NorFlash` trait of `embedded-storage-asy
 
 ### RP2350
 
-The XIP (execute in place) window is not available while the flash is erased or programmed, so code on the other core and direct memory access must stay away from it (check FLS-3). Each `erase_step` blocks for the time of one 4 KiB sector erase, which the flash's datasheet gives.
+The XIP (execute in place) window is not available while the flash is erased or programmed, so the other core and direct memory access must not use it then (check FLS-3). Each `erase_step` blocks for the time of one 4 KiB sector erase, which the flash's datasheet gives.
 
-Appendix D of the RP2350 datasheet lists one erratum on the XIP cache, RP2350-E11: a clean by set and way can modify the tag of dirty lines (A2, A3, and A4). Read-only flash has no dirty lines, so the store is not affected. Firmware that also uses writable PSRAM behind the same cache needs the workaround given there.
+Appendix D of the RP2350 datasheet lists one erratum on the XIP cache, RP2350-E11. It affects the silicon revisions A2, A3, and A4: a clean by set and way can modify the tag of dirty lines. Read-only flash has no dirty lines, so the store is not affected. Firmware that also uses writable PSRAM behind the same cache needs the workaround given there.
 
 ### STM32G0
 
@@ -124,7 +126,7 @@ Dual-bank parts have erratum ES0548 2.2.10: prefetch can fail on a branch betwee
 
 ### STM32H7
 
-Uncorrectable ECC errors raise a bus error (RM0468 Rev 3, section 4.7.7), so the driver needs `ww_ecc_flash` here too. The errata sheet ES0491 Rev 9 for the STM32H72x and STM32H73x lists no limitation of the embedded flash interface itself.
+Uncorrectable ECC errors raise a bus error (RM0468 Rev 3, section 4.7.7), so the driver needs `ww_ecc_flash` here too. The errata sheet ES0491 Rev 9 (STM32H72x and STM32H73x) lists no limitation of the embedded flash interface.
 
 An erase sector has 128 KiB, so the two slots take at least 256 KiB, whatever the size of the document. Code that runs from the same bank stops during an erase. Keep the region out of the data cache, or invalidate the cache after each write, before you use memory-mapped reads.
 
@@ -136,6 +138,7 @@ static BUFFER: StaticCell<[u8; 256]> = StaticCell::new();
 // The region's offsets in the flash, as the driver counts them
 let mut store = SlotStore::new(flash, 0x1F_0000..0x1F_8000, BUFFER.init([0; 256]))?;
 store.scan().await?;
+store.repair().await?;
 
 if let Some(document) = store.active() {
     let mut start = [0; 16];
@@ -161,4 +164,5 @@ A document of length 0 is valid. It replaces the active document as safely as an
 - The region's position and size are not stored. A firmware update that moves or resizes the region loses the document.
 - The checksum detects damage, not tampering. Sign the document if its origin matters.
 - `scan` reads both documents completely. The time grows with their length; the feature `table-256` of `ww_crc` makes the checksum faster for 1 KiB of flash.
+- The store takes about 4.5 KiB of code on a Cortex-M0+ at `opt-level = "z"`, and its largest stack frame is about 250 bytes.
 - Every upload erases one of the slots, so the flash lasts for twice its rated number of erase cycles.

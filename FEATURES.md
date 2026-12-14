@@ -683,6 +683,11 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   BOOTSEL (RP2350 datasheet 5.2.2). No RP2350 erratum covers it (Appendix D, A2 to A4). Tested on the B200 (RP2350
   A4) with usb_io_fw: panic, HardFault, software reset, BOOTSEL flash and power-on report Panic, Fault, Software, Updated and PowerOn, the boot count holds, crashes decode with the ELF; RP template matrix builds. Open: RP2040 not tried on hardware; the boot
   count restarts at 1 after a BOOTSEL flash (RAM erased).
+- 🧪 **ROB-15 Slot store**: `bedrock_slot_store` keeps one document too large for settings (keymap, calibration table,
+  image) in two flash slots: header with CRC-32C and sequence number in two to four copies, upload in chunks, one
+  sector erase per step, boot scan, mapped reads. Format, recovery, and flash errata: `book/slot_store.md`. Tested on
+  fake flash with G0, H7, and RP2350 word and sector sizes, cut at every word. Open: a board with real power cuts,
+  several documents per region (the header has a number for them).
 - 🧪 **ROB-13 Panic call chain in the crash record**: a panic record keeps up to 32 return addresses found on the
   stack (`bedrock_crash::is_return_address`: Thumb bit, inside `__stext..__etext`, right after a `BL` / `BLX`)
   instead of the raw 32 words above `capture_panic`'s own frame, which never reached the panic site. With

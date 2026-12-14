@@ -1,0 +1,33 @@
+[package]
+name = "bedrock_slot_store"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Power-cut safe store for one large document in NOR flash (a keymap, a calibration table, an image): two slots, CRC-32C, sequence numbers, upload in chunks without a RAM copy"
+license = "MIT OR Apache-2.0"
+
+# ww_crc comes from git (the workspace dependencies), like bedrock_led's WireWeaver crates; firmware on a local
+# checkout points that git source at it with a [patch].
+
+[features]
+# defmt formatting of the errors, states and counters
+defmt = ["dep:defmt", "exact_units/defmt"]
+
+[dependencies]
+defmt = { workspace = true, optional = true }
+embedded-storage-async.workspace = true
+exact_units = { workspace = true, features = ["information"] }
+ww_crc.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+# FakeFlash: a NorFlash in RAM with power cuts, ECC and a write-once check
+ww_settings = { workspace = true, features = ["fake-flash"] }
+
+[lints.clippy]
+# nothing read from flash may panic the firmware
+expect_used = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+unreachable = "warn"
+unwrap_used = "warn"

@@ -45,6 +45,8 @@ lint:
     cargo clippy -p bedrock_sync --target thumbv6m-none-eabi --features embassy,ww-timebase,sof,defmt --locked -- -D warnings
     cargo clippy -p bedrock_can --target thumbv6m-none-eabi --features defmt --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check --locked -- -D warnings
+    cargo clippy -p bedrock_slot_store --all-targets --features defmt --locked -- -D warnings
+    cargo clippy -p bedrock_slot_store --target thumbv6m-none-eabi --features defmt --locked -- -D warnings
     cargo clippy -p bedrock_clocks --all-targets --no-default-features --features metapac-check-g0 --locked -- -D warnings
     cargo clippy -p bedrock_clocks_rt --target thumbv6m-none-eabi --features defmt,q --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v3 --locked -- -D warnings

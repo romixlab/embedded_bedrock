@@ -317,6 +317,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock_slot_store"
+version = "0.1.0"
+dependencies = [
+ "defmt",
+ "embassy-futures",
+ "embedded-storage-async",
+ "exact_units",
+ "ww_crc",
+ "ww_settings",
+]
+
+[[package]]
 name = "bedrock_sync"
 version = "0.1.0"
 dependencies = [
@@ -4177,6 +4189,28 @@ dependencies = [
  "ww_lz4",
  "ww_numeric",
  "ww_version",
+]
+
+[[package]]
+name = "ww_settings"
+version = "0.7.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#ba7f990b177a79df19a5cf44f4eb66edd08854d9"
+dependencies = [
+ "embedded-storage-async",
+ "shrink_wrap",
+ "ww_crc",
+ "ww_settings_derive",
+]
+
+[[package]]
+name = "ww_settings_derive"
+version = "0.7.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#ba7f990b177a79df19a5cf44f4eb66edd08854d9"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+ "wire_weaver_core",
 ]
 
 [[package]]
