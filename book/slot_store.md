@@ -116,6 +116,8 @@ The store works on any driver with the `NorFlash` trait of `embedded-storage-asy
 
 The XIP (execute in place) window is not available while the flash is erased or programmed, so the other core and direct memory access must not use it then (check FLS-3). Each `erase_step` blocks for the time of one 4 KiB sector erase, which the flash's datasheet gives.
 
+Memory-mapped reads depend on how the firmware was started. If the boot ROM started it from a partition, address `0x10000000` shows the start of that partition, not flash offset 0. Addresses past the mapped partition give a bus fault (RP2350 datasheet, section 5.1.19). The firmware must then map the region itself through a free `ATRANS` register and pass `with_mapping` the address that matches. `read` uses the flash driver and does not need the mapping.
+
 Appendix D of the RP2350 datasheet lists one erratum on the XIP cache, RP2350-E11. It affects the silicon revisions A2, A3, and A4: a clean by set and way can modify the tag of dirty lines. Read-only flash has no dirty lines, so the store is not affected. Firmware that also uses writable PSRAM behind the same cache needs the workaround given there.
 
 ### STM32G0
