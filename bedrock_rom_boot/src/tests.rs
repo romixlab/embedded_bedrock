@@ -201,3 +201,52 @@ fn rom_serial_vectors() {
         b"00000001ABCD"
     );
 }
+
+mod rp {
+    use crate::rp::*;
+
+    #[test]
+    fn rom_codes_put_the_first_character_low() {
+        assert_eq!(rom_code(*b"RB"), 0x4252, "reboot");
+        assert_eq!(rom_code(*b"EB"), 0x4245, "explicit_buy");
+    }
+
+    #[test]
+    fn bootsel_p0_flags() {
+        assert_eq!(Bootsel::default().p0(), 0, "both interfaces");
+        let msd_off = Bootsel {
+            no_mass_storage: true,
+            no_picoboot: false,
+        };
+        assert_eq!(msd_off.p0(), 0x01);
+        let picoboot_off = Bootsel {
+            no_mass_storage: false,
+            no_picoboot: true,
+        };
+        assert_eq!(picoboot_off.p0(), 0x02);
+    }
+
+    #[test]
+    fn reboot_delay_is_never_zero() {
+        assert!(REBOOT_DELAY.as_millis() >= 1, "RP2350-E30");
+    }
+
+    #[test]
+    fn frce_off_keeps_proc1_only() {
+        assert_eq!(frce_off_for_reboot(0x01FF_FFFF), 1 << 24, "RP2350-E19");
+        assert_eq!(
+            frce_off_for_reboot(0x0000_0010),
+            0,
+            "RESETS forced off is released"
+        );
+        assert_eq!(frce_off_for_reboot(0), 0);
+    }
+
+    #[test]
+    fn reboot_types_match_the_datasheet() {
+        assert_eq!(REBOOT_TYPE_NORMAL, 0);
+        assert_eq!(REBOOT_TYPE_BOOTSEL, 2);
+        assert_eq!(REBOOT_TYPE_FLASH_UPDATE, 4);
+        assert_eq!(REBOOT_NO_RETURN_ON_SUCCESS, 0x100);
+    }
+}

@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 - `bedrock_crash`: counts consecutive abnormal and watchdog resets; `RescuePolicy` says when to enter the ROM bootloader (ROB-16).
 - `bedrock_watchdog`: hardware watchdog fed only while every work loop beats its heartbeat; RP2350 driver (ROB-17).
+- `bedrock_rom_boot` feature `rp235x`: RP2350 BOOTSEL reboots and the boot-loop rescue, following errata E19 and E30 (ROB-18).
 
 ### Changed
 

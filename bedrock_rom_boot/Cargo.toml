@@ -2,7 +2,7 @@
 name = "bedrock_rom_boot"
 version = "0.1.0"
 edition = "2024"
-description = "Firmware updates through the STM32 ROM bootloader for bedrock firmware: boot word in a backup register, the jump to system memory (AN2606), the reset after the ROM's leave, boot-loop rescue, ww_dfu BootControl in place"
+description = "Firmware updates through the STM32 ROM bootloader and the RP2350 boot ROM for bedrock firmware: boot word in a backup register, the jump to system memory (AN2606), the reset after the ROM's leave, BOOTSEL reboots, boot-loop rescue, ww_dfu BootControl in place"
 license = "MIT OR Apache-2.0"
 
 # The `ww-dfu` feature takes WireWeaver from git (the workspace dependencies), like bedrock_led; firmware on a local
@@ -13,13 +13,18 @@ license = "MIT OR Apache-2.0"
 # only (host tests, board crates shared with a simulator)
 stm32g0 = ["dep:cortex-m"]
 stm32h7 = ["dep:cortex-m"]
+# The RP2350 boot ROM: reboots into BOOTSEL, the boot-loop rescue and healthy mark on bedrock_crash's record, the
+# hardware watchdog (bedrock_watchdog, re-exported as `watchdog`)
+rp235x = ["dep:cortex-m", "dep:bedrock_crash", "bedrock_crash/cortex-m", "dep:bedrock_watchdog", "bedrock_watchdog/rp235x"]
 # With a family: the reboot task and the healthy watch on embassy-time and embassy-sync
 embassy = ["dep:embassy-time", "dep:embassy-sync", "dep:embassy-futures"]
 # `ww_dfu` BootControl and UpdateNode answers for a firmware updated in place by the ROM bootloader
 ww-dfu = ["dep:ww_dfu", "dep:ww_api"]
-defmt = ["dep:defmt", "ww_dfu?/defmt"]
+defmt = ["dep:defmt", "ww_dfu?/defmt", "bedrock_watchdog?/defmt"]
 
 [dependencies]
+bedrock_crash = { path = "../bedrock_crash", optional = true }
+bedrock_watchdog = { path = "../bedrock_watchdog", optional = true }
 cortex-m = { version = "0.7", optional = true }
 defmt = { version = "1.0", optional = true }
 embassy-futures = { version = "0.1.2", optional = true }

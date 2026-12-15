@@ -3,6 +3,10 @@
 //! clocks and embassy, and the reboots `device.boot.reboot` asks for. Extracted from Portwright (FW-12,
 //! FW-45, STM32G0B1) and B135 (BOOT-4, BOOT-5, BOOT-9, BOOT-10, STM32H725).
 //!
+//! The RP2350 (feature `rp235x`, ROB-18) has the same reboots and rescue into its boot ROM's BOOTSEL; its run of
+//! abnormal resets is `bedrock_crash`'s record and [RescuePolicy](https://docs.rs/bedrock_crash), not the boot word
+//! ([rp] has the ROM's codes and the errata it follows).
+//!
 //! The firmware sits alone at the start of flash; the ROM's USB DFU (`ww dfu stm32 flash`) is the updater.
 //!
 //! - `reboot(Updater)` writes a request into the [boot word](BootWord), kept in the family's last backup register
@@ -36,20 +40,38 @@ pub mod dfu;
 pub mod g0;
 #[cfg_attr(not(feature = "stm32h7"), allow(dead_code))]
 pub mod h7;
+pub mod rp;
+#[cfg(feature = "rp235x")]
+mod rp_rt;
 #[cfg(any(feature = "stm32g0", feature = "stm32h7"))]
 mod rt;
-#[cfg(all(feature = "embassy", any(feature = "stm32g0", feature = "stm32h7")))]
+#[cfg(all(
+    feature = "embassy",
+    any(feature = "stm32g0", feature = "stm32h7", feature = "rp235x")
+))]
 mod tasks;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "rp235x")]
+pub use bedrock_watchdog as watchdog;
+#[cfg(feature = "rp235x")]
+pub use rp_rt::*;
 #[cfg(any(feature = "stm32g0", feature = "stm32h7"))]
 pub use rt::*;
-#[cfg(all(feature = "embassy", any(feature = "stm32g0", feature = "stm32h7")))]
+#[cfg(all(
+    feature = "embassy",
+    any(feature = "stm32g0", feature = "stm32h7", feature = "rp235x")
+))]
 pub use tasks::*;
 
-#[cfg(all(feature = "stm32g0", feature = "stm32h7"))]
-compile_error!("bedrock_rom_boot: enable one chip family feature, `stm32g0` or `stm32h7`");
+#[cfg(any(
+    all(feature = "stm32g0", feature = "stm32h7"),
+    all(feature = "rp235x", any(feature = "stm32g0", feature = "stm32h7"))
+))]
+compile_error!(
+    "bedrock_rom_boot: enable one chip family feature, `stm32g0`, `stm32h7` or `rp235x`"
+);
 
 /// Upper half of a valid boot word: anything else (0 after a backup domain reset, noise) is [BootWord::default].
 const TAG: u32 = 0xB007_0000;
@@ -106,7 +128,7 @@ pub enum Start {
 pub enum Reboot {
     /// The firmware again.
     App,
-    /// The ROM bootloader: STM32 USB DFU; on RP2040 / RP2350 the firmware's own `boot.rs` enters BOOTSEL (PICOBOOT).
+    /// The ROM bootloader: STM32 USB DFU; on the RP2350 BOOTSEL (PICOBOOT and mass storage).
     Rom,
 }
 

@@ -308,6 +308,8 @@ dependencies = [
 name = "bedrock_rom_boot"
 version = "0.1.0"
 dependencies = [
+ "bedrock_crash",
+ "bedrock_watchdog",
  "cortex-m",
  "defmt",
  "embassy-futures",

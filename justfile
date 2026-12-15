@@ -33,8 +33,8 @@ test-all:
     cargo test --doc --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
 
 # Format check, clippy on the host, and bedrock_led / bedrock_sync / bedrock_can / bedrock_usb as no_std firmware code for the
-# Cortex-M0+, bedrock_rom_boot for the G0 (Cortex-M0+) and the H7 (Cortex-M7), bedrock_watchdog with its
-# RP2350 driver, bedrock_clocks_rt for the H7
+# Cortex-M0+, bedrock_rom_boot for the G0 (Cortex-M0+), the H7 (Cortex-M7) and the RP2350 (Cortex-M33),
+# bedrock_watchdog with its RP2350 driver, bedrock_clocks_rt for the H7
 # --locked: a gate recipe must only check, never rewrite Cargo.lock (WireWeaver comes from git at the commit the lock
 # names; a lock left in the `just dev-local` state names sibling paths and fails here instead of building against
 # whatever the sibling holds)
@@ -89,6 +89,7 @@ lint:
     cargo clippy -p bedrock_rom_boot --all-targets --features ww-dfu,defmt --locked -- -D warnings
     cargo clippy -p bedrock_rom_boot --target thumbv6m-none-eabi --features stm32g0,embassy,ww-dfu,defmt --locked -- -D warnings
     cargo clippy -p bedrock_rom_boot --target thumbv7em-none-eabihf --features stm32h7,embassy,ww-dfu,defmt --locked -- -D warnings
+    cargo clippy -p bedrock_rom_boot --target thumbv8m.main-none-eabihf --features rp235x,embassy,ww-dfu,defmt --locked -- -D warnings
     cargo clippy -p bedrock_watchdog --all-targets --all-features --locked -- -D warnings
     cargo clippy -p bedrock_watchdog --target thumbv8m.main-none-eabihf --features rp235x,defmt --locked -- -D warnings
     cargo clippy -p bedrock_clocks_rt --target thumbv7em-none-eabihf --features defmt --locked -- -D warnings

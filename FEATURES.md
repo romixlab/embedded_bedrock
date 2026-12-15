@@ -706,6 +706,11 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   all are alive, so a hang anywhere resets. `Rule::new` refuses a timeout under 3 feed periods. `rp235x`: the RP2350
   watchdog with its tick generator, started first thing in `main`, paused while a debugger halts the core. Host tests
   cover the rule; on truekeys a hang after init resets after the 2 s timeout and a good image never skips a feed.
+- 🧪 **ROB-18 RP2350 boot ROM reboots and rescue**: `bedrock_rom_boot` feature `rp235x` reboots into BOOTSEL through
+  the ROM's `reboot()` (`Reboot::Rom`, `rescue()`), with RP2350 errata E19 (FRCE_OFF cleared except PROC1) and E30
+  (a delay of at least 1 ms). It writes `Updated` into the watchdog scratch first, re-exports `bedrock_watchdog` and
+  shares the embassy reboot task and healthy watch with the STM32 families. Tested on truekeys (RP2350 A2):
+  `device.boot.reboot` into BOOTSEL and back with `ww dfu rp flash` reads `Updated`; the rescue enters BOOTSEL.
 - ✅ **ROB-12 flip-link was never used**: the template's `build.rs` printed `cargo:rustc-linker=flip-link`, which is
   not a build-script directive (Cargo ignored it), so generated firmware linked with plain rust-lld and `.data` /
   `.bss` sat at the start of RAM. Fixed 15 Oct 2026: `linker = "flip-link"` under `[target.<triple>]` in

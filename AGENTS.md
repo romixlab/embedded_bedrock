@@ -105,7 +105,8 @@ so a missing entry means work nobody sees.
 - `bedrock_rom_boot/` — firmware updates through the STM32 ROM bootloader (G0, H7): boot word in a backup
   register, `early()` before the HAL (jump to system memory, reset after the ROM's leave, boot-loop rescue),
   reboots, ROM USB serial; `embassy` and `ww-dfu` features (`BootControl` / `UpdateNode` in place). Firmware takes
-  it by path, like `bedrock_led`. RP firmware uses `Reboot` and the `dfu` module for BOOTSEL updates.
+  it by path, like `bedrock_led`. `rp235x`: the RP2350's BOOTSEL reboots and the boot-loop rescue on
+  `bedrock_crash`'s record (`rp.rs` has the ROM codes and errata, `rp_rt.rs` the calls).
 - `bedrock_slot_store/` — one large document in two flash slots, whole after a power cut (`book/slot_store.md` is the
   format: change it with `header.rs`). Tests run on ww_settings' `FakeFlash` with a cut at every word
   (`tests/it/power_cut.rs`; `--release` is the full run). Firmware takes it by path, like `bedrock_led`.
