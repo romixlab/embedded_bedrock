@@ -18,11 +18,12 @@ test *flags:
 # into one build instead of three, so WireWeaver, embassy-time and friends compile once for all of them instead
 # of once per crate. `pkg/feature` scopes each feature to its crate: a bare `--features embassy` would also turn
 # embassy on for bedrock_rom_boot, which needs a chip family (firmware only) for that to make sense.
+# bedrock_watchdog joins the second run with its `rp235x` driver.
 # Doctests separately: nextest doesn't run them (its own limitation), and they're cheap next to the unit tests'
 # linking cost.
 test-all:
     cargo nextest run --workspace --locked
-    cargo nextest run --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
+    cargo nextest run --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot -p bedrock_watchdog --features bedrock_watchdog/rp235x,bedrock_watchdog/defmt,bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
     cargo nextest run --locked -p bedrock_usb --features metapac-check --test v4_metapac
     cargo nextest run --locked -p bedrock_clocks --no-default-features --features metapac-check-g0 --test g0_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v3 --test v3_metapac
@@ -32,7 +33,8 @@ test-all:
     cargo test --doc --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
 
 # Format check, clippy on the host, and bedrock_led / bedrock_sync / bedrock_can / bedrock_usb as no_std firmware code for the
-# Cortex-M0+, bedrock_rom_boot for the G0 (Cortex-M0+) and the H7 (Cortex-M7), bedrock_clocks_rt for the H7
+# Cortex-M0+, bedrock_rom_boot for the G0 (Cortex-M0+) and the H7 (Cortex-M7), bedrock_watchdog with its
+# RP2350 driver, bedrock_clocks_rt for the H7
 # --locked: a gate recipe must only check, never rewrite Cargo.lock (WireWeaver comes from git at the commit the lock
 # names; a lock left in the `just dev-local` state names sibling paths and fails here instead of building against
 # whatever the sibling holds)
@@ -87,6 +89,8 @@ lint:
     cargo clippy -p bedrock_rom_boot --all-targets --features ww-dfu,defmt --locked -- -D warnings
     cargo clippy -p bedrock_rom_boot --target thumbv6m-none-eabi --features stm32g0,embassy,ww-dfu,defmt --locked -- -D warnings
     cargo clippy -p bedrock_rom_boot --target thumbv7em-none-eabihf --features stm32h7,embassy,ww-dfu,defmt --locked -- -D warnings
+    cargo clippy -p bedrock_watchdog --all-targets --all-features --locked -- -D warnings
+    cargo clippy -p bedrock_watchdog --target thumbv8m.main-none-eabihf --features rp235x,defmt --locked -- -D warnings
     cargo clippy -p bedrock_clocks_rt --target thumbv7em-none-eabihf --features defmt --locked -- -D warnings
 
 # bedrock_usb's example firmware (STM32G0B1, vendor bulk loopback): a standalone crate with its own Cargo.lock, built

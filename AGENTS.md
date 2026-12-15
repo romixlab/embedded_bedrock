@@ -63,6 +63,8 @@ so a missing entry means work nobody sees.
 - `bedrock_build_info/` — the build-info types (`BedrockBuildInfo`: crate, target, compiler, version control).
 - `bedrock_crash/` — crash capture (fault / panic record across reset, reset cause, boot counter, runs of abnormal
   resets and the `RescuePolicy` on them); firmware takes it from git.
+- `bedrock_watchdog/` — the hardware watchdog fed only while every work loop beats its `Heartbeat` (`rp235x`: the
+  RP2350 driver, started before the clocks); `bedrock_rom_boot` re-exports it.
 - `bedrock_led/` — status LED animation and driver (breath / blink, gamma, peak, identify; mono and RGB over
   embedded-hal PWM; `embassy` and `ww-indication` features); firmware takes it by path from the checkout next to it.
 - `bedrock_sync/` — the shared clock (local clock disciplined onto UTC by host steer points or a sync line, holdover,

@@ -701,6 +701,11 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   the rescue. Record layout v3 (384 bytes). Host tests cover the counting. On truekeys (RP2350 A2) a firmware that
   panics 20 ms or 1.5 s after boot, and one that hangs, reach BOOTSEL after the third abnormal reset, and the record
   survives each watchdog reset.
+- 🧪 **ROB-17 Watchdog and feeding rule**: `bedrock_watchdog`: each work loop beats a `Heartbeat` per pass, or marks
+  a wait on the outside (a USB host); one feeder task checks the hearts every `Rule::feed_every` and feeds only when
+  all are alive, so a hang anywhere resets. `Rule::new` refuses a timeout under 3 feed periods. `rp235x`: the RP2350
+  watchdog with its tick generator, started first thing in `main`, paused while a debugger halts the core. Host tests
+  cover the rule; on truekeys a hang after init resets after the 2 s timeout and a good image never skips a feed.
 - ✅ **ROB-12 flip-link was never used**: the template's `build.rs` printed `cargo:rustc-linker=flip-link`, which is
   not a build-script directive (Cargo ignored it), so generated firmware linked with plain rust-lld and `.data` /
   `.bss` sat at the start of RAM. Fixed 15 Oct 2026: `linker = "flip-link"` under `[target.<triple>]` in

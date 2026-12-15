@@ -15,6 +15,7 @@ members = [
     "bedrock_rom_boot",
     "bedrock_slot_store",
     "bedrock_sync",
+    "bedrock_watchdog",
     "bedrock_usb",
     "bedrock_build_info",
     "bedrock_board",

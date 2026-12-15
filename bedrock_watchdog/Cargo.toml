@@ -1,0 +1,28 @@
+[package]
+name = "bedrock_watchdog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Hardware watchdog for bedrock firmware: started first thing in main, fed only while every work loop checks in"
+license = "MIT OR Apache-2.0"
+
+[features]
+# The RP2350 watchdog: started before the clocks, fed by the feeder (Cortex-M33 firmware)
+rp235x = []
+# defmt::Format on Decision
+defmt = ["dep:defmt"]
+
+[dependencies]
+critical-section.workspace = true
+defmt = { workspace = true, optional = true }
+
+[dev-dependencies]
+# a critical section on the host for the tests
+critical-section = { workspace = true, features = ["std"] }
+
+[lints.clippy]
+expect_used = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+unreachable = "warn"
+unwrap_used = "warn"
