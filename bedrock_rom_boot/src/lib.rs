@@ -38,11 +38,15 @@ pub mod g0;
 pub mod h7;
 #[cfg(any(feature = "stm32g0", feature = "stm32h7"))]
 mod rt;
+#[cfg(all(feature = "embassy", any(feature = "stm32g0", feature = "stm32h7")))]
+mod tasks;
 #[cfg(test)]
 mod tests;
 
 #[cfg(any(feature = "stm32g0", feature = "stm32h7"))]
 pub use rt::*;
+#[cfg(all(feature = "embassy", any(feature = "stm32g0", feature = "stm32h7")))]
+pub use tasks::*;
 
 #[cfg(all(feature = "stm32g0", feature = "stm32h7"))]
 compile_error!("bedrock_rom_boot: enable one chip family feature, `stm32g0` or `stm32h7`");
