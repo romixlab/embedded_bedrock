@@ -20,9 +20,10 @@
 
 use crate::Reboot;
 use crate::rp::{
-    Bootsel, BootselReason, KEY_READS, MatrixKey, REBOOT_DELAY, REBOOT_NO_RETURN_ON_SUCCESS,
-    REBOOT_TYPE_BOOTSEL, ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, key_held_after,
-    key_settle_cycles, pad_for_column, pad_for_row, rom_code,
+    Bootsel, BootselReason, KEY_READS, KeyPins, MatrixKey, OWN_TICK_CYCLES, Output, REBOOT_DELAY,
+    REBOOT_NO_RETURN_ON_SUCCESS, REBOOT_TYPE_BOOTSEL, ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC,
+    TICK_CYCLES_MASK, TICK_ENABLE, frce_off_for_reboot, key_held_after, read_key, rom_code,
+    settle_ticks, tick_usable,
 };
 use crate::tbyb::{
     BUY_WITHIN, BootInfo, SECTOR, SYS_INFO_BOOT_INFO, TrialState, XIP_UNTRANSLATED_BASE,
@@ -46,19 +47,29 @@ const ROM_TABLE_LOOKUP_ADDR: usize = 0x0000_0016;
 
 /// RESETS.RESET, its atomic clear alias, and RESET_DONE (datasheet 7.5.3, 2.1.3).
 const RESETS_RESET_CLR: usize = 0x4002_0000 + 0x3000;
+const RESETS_RESET_SET: usize = 0x4002_0000 + 0x2000;
+const RESETS_RESET: usize = 0x4002_0000;
 const RESETS_RESET_DONE: usize = 0x4002_0008;
 /// RESETS bits of IO_BANK0 and PADS_BANK0
 const RESETS_GPIO_BANKS: u32 = 1 << 6 | 1 << 9;
+/// RESETS bit of TIMER0
+const RESETS_TIMER0: u32 = 1 << 23;
+/// TICKS.TIMER0_CTRL and TIMER0_CYCLES (datasheet 8.5.2).
+const TICKS_TIMER0_CTRL: usize = 0x4010_8018;
+const TICKS_TIMER0_CYCLES: usize = 0x4010_801c;
+/// TIMER0.TIMERAWL, the low word of the count, not latched (datasheet 12.8.5).
+const TIMER0_TIMERAWL: usize = 0x400b_0028;
 /// IO_BANK0 GPIO0_CTRL; GPIOn_CTRL is 8 bytes further per GPIO (datasheet 9.11.1).
 const IO_BANK0_GPIO0_CTRL: usize = 0x4002_8004;
 /// PADS_BANK0 GPIO0; GPIOn is 4 bytes further per GPIO (datasheet 9.11.3).
 const PADS_BANK0_GPIO0: usize = 0x4003_8004;
-/// IO_BANK0 function select of a pin SIO drives
-const FUNCSEL_SIO: u32 = 5;
 /// SIO GPIO_IN, GPIO_OUT_CLR, GPIO_OE_SET, GPIO_OE_CLR of GPIO 0 to 31, the next word's of 32 to 47 at +4
 /// (datasheet 3.1.11).
 const SIO_GPIO_IN: usize = 0xd000_0004;
+const SIO_GPIO_OUT: usize = 0xd000_0010;
+const SIO_GPIO_OUT_SET: usize = 0xd000_0018;
 const SIO_GPIO_OUT_CLR: usize = 0xd000_0020;
+const SIO_GPIO_OE: usize = 0xd000_0030;
 const SIO_GPIO_OE_SET: usize = 0xd000_0038;
 const SIO_GPIO_OE_CLR: usize = 0xd000_0040;
 
@@ -166,9 +177,15 @@ pub fn key_held(key: MatrixKey) -> bool {
 
 /// Which of `keys` are held now, in one early read: takes the GPIO banks out of reset when the ROM left them there,
 /// then reads each key in turn, its row driven low and its column read [KEY_READS] times through the pull-up, and
-/// leaves its two pins as it found them before the next. Works from the reset state, before the clocks; at most
-/// about 25 ms a key on the ring oscillator.
+/// leaves its two pins as it found them before the next ([read_key]). Works from the reset state, before the clocks.
+/// It waits on TIMER0's ticks of clk_ref ([settle_ticks]), not on clk_sys cycles: about 4 ms a key at the ROM's
+/// 11 MHz clk_ref, at most 9 ms at its slowest; TIMER0 and its tick are left as found.
 pub fn keys_held<const N: usize>(keys: [MatrixKey; N]) -> [bool; N] {
+    keys_lows(keys).map(|lows| key_held_after(lows, KEY_READS))
+}
+
+/// [keys_held] as counts: how many of each key's [KEY_READS] reads were low, for a log of the early read.
+pub fn keys_lows<const N: usize>(keys: [MatrixKey; N]) -> [u32; N] {
     let reset_clr = RESETS_RESET_CLR as *mut u32;
     let reset_done = RESETS_RESET_DONE as *const u32;
     // SAFETY: RESETS' clear alias and RESET_DONE; taking IO_BANK0 and PADS_BANK0 out of reset changes no pin
@@ -176,49 +193,139 @@ pub fn keys_held<const N: usize>(keys: [MatrixKey; N]) -> [bool; N] {
         reset_clr.write_volatile(RESETS_GPIO_BANKS);
         while reset_done.read_volatile() & RESETS_GPIO_BANKS != RESETS_GPIO_BANKS {}
     }
-    keys.map(read_key)
+    let tick = Tick::start();
+    let lows = keys.map(|key| read_key(&mut ChipPins { tick: &tick }, key));
+    tick.put_back();
+    lows
 }
 
-/// One key of [keys_held], with the GPIO banks out of reset.
-fn read_key(key: MatrixKey) -> bool {
-    let row_ctrl = (IO_BANK0_GPIO0_CTRL + 8 * key.row as usize) as *mut u32;
-    let column_ctrl = (IO_BANK0_GPIO0_CTRL + 8 * key.column as usize) as *mut u32;
-    let row_pad = (PADS_BANK0_GPIO0 + 4 * key.row as usize) as *mut u32;
-    let column_pad = (PADS_BANK0_GPIO0 + 4 * key.column as usize) as *mut u32;
-    let (out_clr, row_bit) = sio_reg(SIO_GPIO_OUT_CLR, key.row);
-    let (oe_set, _) = sio_reg(SIO_GPIO_OE_SET, key.row);
-    let (oe_clr, _) = sio_reg(SIO_GPIO_OE_CLR, key.row);
-    let (gpio_in, column_bit) = sio_reg(SIO_GPIO_IN, key.column);
-    // SAFETY: IO_BANK0, PADS_BANK0 and SIO registers of the key's two pins (MatrixKey::new checked them); the
-    // caller runs before anything else uses them
-    unsafe {
-        let found = [
-            row_ctrl.read_volatile(),
-            column_ctrl.read_volatile(),
-            row_pad.read_volatile(),
-            column_pad.read_volatile(),
-        ];
-        column_pad.write_volatile(pad_for_column(found[3]));
-        column_ctrl.write_volatile(FUNCSEL_SIO);
-        out_clr.write_volatile(row_bit);
-        oe_set.write_volatile(row_bit);
-        row_ctrl.write_volatile(FUNCSEL_SIO);
-        row_pad.write_volatile(pad_for_row(found[2]));
+/// TIMER0 counting ticks of clk_ref for the key read, and what to put back after it.
+struct Tick {
+    /// TICKS.TIMER0_CTRL and TIMER0_CYCLES as found, when the read changed them
+    found: Option<(u32, u32)>,
+    /// TIMER0 was in reset
+    timer_was_reset: bool,
+    /// ticks of one [KEY_SETTLE](crate::rp::KEY_SETTLE)
+    settle: u32,
+}
 
-        let mut lows = 0;
-        for _ in 0..KEY_READS {
-            cortex_m::asm::delay(key_settle_cycles());
-            if gpio_in.read_volatile() & column_bit == 0 {
-                lows += 1;
+impl Tick {
+    /// The ROM's tick when it runs, else one of [OWN_TICK_CYCLES]; TIMER0 out of reset.
+    fn start() -> Self {
+        let ctrl_reg = TICKS_TIMER0_CTRL as *mut u32;
+        let cycles_reg = TICKS_TIMER0_CYCLES as *mut u32;
+        // SAFETY: TICKS' TIMER0 generator and RESETS' TIMER0 bit; nothing else runs yet, and put_back restores them
+        unsafe {
+            let ctrl = ctrl_reg.read_volatile();
+            let cycles = cycles_reg.read_volatile() & TICK_CYCLES_MASK;
+            let (found, per_tick) = if tick_usable(ctrl, cycles) {
+                (None, cycles)
+            } else {
+                ctrl_reg.write_volatile(ctrl & !TICK_ENABLE);
+                cycles_reg.write_volatile(OWN_TICK_CYCLES);
+                ctrl_reg.write_volatile(ctrl | TICK_ENABLE);
+                (Some((ctrl, cycles)), OWN_TICK_CYCLES)
+            };
+            let timer_was_reset = (RESETS_RESET as *const u32).read_volatile() & RESETS_TIMER0 != 0;
+            if timer_was_reset {
+                (RESETS_RESET_CLR as *mut u32).write_volatile(RESETS_TIMER0);
+                while (RESETS_RESET_DONE as *const u32).read_volatile() & RESETS_TIMER0 == 0 {}
+            }
+            Self {
+                found,
+                timer_was_reset,
+                settle: settle_ticks(per_tick),
             }
         }
+    }
 
-        row_pad.write_volatile(found[2]);
-        oe_clr.write_volatile(row_bit);
-        row_ctrl.write_volatile(found[0]);
-        column_ctrl.write_volatile(found[1]);
-        column_pad.write_volatile(found[3]);
-        key_held_after(lows, KEY_READS)
+    /// Waits [KEY_SETTLE](crate::rp::KEY_SETTLE) or longer.
+    fn settle(&self) {
+        let now = TIMER0_TIMERAWL as *const u32;
+        // SAFETY: a read of TIMER0's count, out of reset since start
+        unsafe {
+            let from = now.read_volatile();
+            while now.read_volatile().wrapping_sub(from) < self.settle {}
+        }
+    }
+
+    /// TIMER0 and its tick as found.
+    fn put_back(self) {
+        // SAFETY: the registers start changed, back to their values from before
+        unsafe {
+            if self.timer_was_reset {
+                (RESETS_RESET_SET as *mut u32).write_volatile(RESETS_TIMER0);
+            }
+            if let Some((ctrl, cycles)) = self.found {
+                (TICKS_TIMER0_CTRL as *mut u32).write_volatile(ctrl & !TICK_ENABLE);
+                (TICKS_TIMER0_CYCLES as *mut u32).write_volatile(cycles);
+                (TICKS_TIMER0_CTRL as *mut u32).write_volatile(ctrl);
+            }
+        }
+    }
+}
+
+/// The registers of the early key read on the chip, waiting on `tick`; the GPIO banks out of reset.
+struct ChipPins<'a> {
+    tick: &'a Tick,
+}
+
+// SAFETY (every method): IO_BANK0, PADS_BANK0 and SIO registers of the key's two pins (MatrixKey::new checked them),
+// read and written before anything else uses them
+impl KeyPins for ChipPins<'_> {
+    fn pad(&mut self, gpio: u8) -> u32 {
+        unsafe { ((PADS_BANK0_GPIO0 + 4 * gpio as usize) as *const u32).read_volatile() }
+    }
+
+    fn set_pad(&mut self, gpio: u8, value: u32) {
+        unsafe { ((PADS_BANK0_GPIO0 + 4 * gpio as usize) as *mut u32).write_volatile(value) }
+    }
+
+    fn ctrl(&mut self, gpio: u8) -> u32 {
+        unsafe { ((IO_BANK0_GPIO0_CTRL + 8 * gpio as usize) as *const u32).read_volatile() }
+    }
+
+    fn set_ctrl(&mut self, gpio: u8, value: u32) {
+        unsafe { ((IO_BANK0_GPIO0_CTRL + 8 * gpio as usize) as *mut u32).write_volatile(value) }
+    }
+
+    fn output(&mut self, gpio: u8) -> Output {
+        let (oe, bit) = sio_reg(SIO_GPIO_OE, gpio);
+        let (out, _) = sio_reg(SIO_GPIO_OUT, gpio);
+        unsafe {
+            Output {
+                enabled: oe.read_volatile() & bit != 0,
+                high: out.read_volatile() & bit != 0,
+            }
+        }
+    }
+
+    fn set_output(&mut self, gpio: u8, output: Output) {
+        let level = if output.high {
+            SIO_GPIO_OUT_SET
+        } else {
+            SIO_GPIO_OUT_CLR
+        };
+        let enable = if output.enabled {
+            SIO_GPIO_OE_SET
+        } else {
+            SIO_GPIO_OE_CLR
+        };
+        let (level, bit) = sio_reg(level, gpio);
+        let (enable, _) = sio_reg(enable, gpio);
+        unsafe {
+            level.write_volatile(bit);
+            enable.write_volatile(bit);
+        }
+    }
+
+    fn is_low(&mut self, gpio: u8) -> bool {
+        let (gpio_in, bit) = sio_reg(SIO_GPIO_IN, gpio);
+        unsafe { gpio_in.read_volatile() & bit == 0 }
+    }
+
+    fn settle(&mut self) {
+        self.tick.settle();
     }
 }
 

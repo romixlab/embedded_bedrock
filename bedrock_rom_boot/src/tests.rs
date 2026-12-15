@@ -205,6 +205,185 @@ fn rom_serial_vectors() {
 mod rp {
     use crate::rp::*;
 
+    /// What a pad does with a pin, as its ISO latch passes it on (datasheet 9.7)
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Pad {
+        /// driven, and high
+        driven: Option<bool>,
+        pull_up: bool,
+        pull_down: bool,
+        input: bool,
+    }
+
+    /// A model of a key's two pins: their registers, the pads as their latches drive them, and the switch.
+    struct Pins {
+        key: MatrixKey,
+        held: bool,
+        pads: [u32; 48],
+        ctrls: [u32; 48],
+        outputs: [Output; 48],
+        latched: [Pad; 48],
+        settles: u32,
+        /// reads of the column before the first settle
+        reads_before_settle: u32,
+    }
+
+    /// PADS_BANK0 GPIOn after power-on: isolated, 4 mA, pull-down, Schmitt trigger
+    const PAD_AT_RESET: u32 = 0x116;
+    /// IO_BANK0 GPIOn_CTRL after power-on: no function
+    const CTRL_AT_RESET: u32 = 0x1f;
+
+    impl Pins {
+        fn at_power_on(key: MatrixKey, held: bool) -> Self {
+            let mut pins = Self {
+                key,
+                held,
+                pads: [PAD_AT_RESET; 48],
+                ctrls: [CTRL_AT_RESET; 48],
+                outputs: [Output::default(); 48],
+                latched: [Pad {
+                    driven: None,
+                    pull_up: false,
+                    pull_down: true,
+                    input: false,
+                }; 48],
+                settles: 0,
+                reads_before_settle: 0,
+            };
+            pins.latched = core::array::from_fn(|gpio| pins.pad_now(gpio));
+            pins
+        }
+
+        /// What the registers ask of the pad now
+        fn pad_now(&self, gpio: usize) -> Pad {
+            let pad = self.pads[gpio];
+            let output = self.outputs[gpio];
+            let sio = self.ctrls[gpio] & 0x1f == FUNCSEL_SIO;
+            Pad {
+                driven: (sio && output.enabled && pad & pad::OD == 0).then_some(output.high),
+                pull_up: pad & pad::PUE != 0,
+                pull_down: pad & pad::PDE != 0,
+                input: pad & pad::IE != 0,
+            }
+        }
+
+        /// The latches follow the registers of every pad not isolated
+        fn update(&mut self) {
+            for gpio in 0..48 {
+                if self.pads[gpio] & pad::ISO == 0 {
+                    self.latched[gpio] = self.pad_now(gpio);
+                }
+            }
+        }
+
+        /// The column's level: a driven pin, the switch to a row driven low, else its pulls (floating reads low)
+        fn column_high(&self) -> bool {
+            let column = self.latched[self.key.column as usize];
+            if let Some(high) = column.driven {
+                return high;
+            }
+            if self.held && self.latched[self.key.row as usize].driven == Some(false) {
+                return false;
+            }
+            column.pull_up
+        }
+    }
+
+    impl KeyPins for Pins {
+        fn pad(&mut self, gpio: u8) -> u32 {
+            self.pads[gpio as usize]
+        }
+
+        fn set_pad(&mut self, gpio: u8, value: u32) {
+            self.pads[gpio as usize] = value;
+            self.update();
+        }
+
+        fn ctrl(&mut self, gpio: u8) -> u32 {
+            self.ctrls[gpio as usize]
+        }
+
+        fn set_ctrl(&mut self, gpio: u8, value: u32) {
+            self.ctrls[gpio as usize] = value;
+            self.update();
+        }
+
+        fn output(&mut self, gpio: u8) -> Output {
+            self.outputs[gpio as usize]
+        }
+
+        fn set_output(&mut self, gpio: u8, output: Output) {
+            self.outputs[gpio as usize] = output;
+            self.update();
+        }
+
+        fn is_low(&mut self, gpio: u8) -> bool {
+            assert_eq!(gpio, self.key.column, "only the column is read");
+            if self.settles == 0 {
+                self.reads_before_settle += 1;
+            }
+            // a pad without its input buffer reads 0
+            !(self.latched[gpio as usize].input && self.column_high())
+        }
+
+        fn settle(&mut self) {
+            self.settles += 1;
+        }
+    }
+
+    /// Space on truekeys: row GP21, column GP7
+    const KEY: MatrixKey = MatrixKey::new(21, 7);
+
+    #[test]
+    fn a_held_key_reads_low_and_a_free_one_high() {
+        let mut held = Pins::at_power_on(KEY, true);
+        assert_eq!(read_key(&mut held, KEY), KEY_READS);
+        let mut free = Pins::at_power_on(KEY, false);
+        assert_eq!(read_key(&mut free, KEY), 0);
+        assert!(key_held_after(KEY_READS, KEY_READS) && !key_held_after(KEY_READS - 1, KEY_READS));
+        assert_eq!(free.settles, KEY_READS, "a settle before every read");
+        assert_eq!(free.reads_before_settle, 0);
+    }
+
+    #[test]
+    fn the_read_leaves_the_pins_as_at_power_on() {
+        for held in [false, true] {
+            let mut pins = Pins::at_power_on(KEY, held);
+            let before = pins.latched;
+            read_key(&mut pins, KEY);
+            assert_eq!(pins.pads, [PAD_AT_RESET; 48]);
+            assert_eq!(pins.ctrls, [CTRL_AT_RESET; 48]);
+            assert_eq!(pins.outputs, [Output::default(); 48]);
+            for gpio in [KEY.row, KEY.column] {
+                assert_eq!(
+                    pins.latched[gpio as usize], before[gpio as usize],
+                    "GP{gpio} latched as at power-on, held {held}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_read_leaves_a_running_matrix_as_it_was() {
+        // the firmware's scan owns the pins: the row an output driven high, the column an input with its pull-up
+        let mut pins = Pins::at_power_on(KEY, true);
+        let row = KEY.row as usize;
+        let column = KEY.column as usize;
+        pins.outputs[row] = Output {
+            enabled: true,
+            high: true,
+        };
+        pins.ctrls[row] = FUNCSEL_SIO;
+        pins.pads[row] = 0x10;
+        pins.ctrls[column] = FUNCSEL_SIO;
+        pins.pads[column] = 0x10 | pad::PUE | pad::IE;
+        pins.update();
+        let before = (pins.pads, pins.ctrls, pins.outputs, pins.latched);
+        assert_eq!(read_key(&mut pins, KEY), KEY_READS);
+        assert_eq!((pins.pads, pins.ctrls, pins.outputs, pins.latched), before);
+        assert_eq!(pins.latched[row].driven, Some(true));
+    }
+
     #[test]
     fn rom_codes_put_the_first_character_low() {
         assert_eq!(rom_code(*b"RB"), 0x4252, "reboot");
@@ -268,14 +447,49 @@ mod rp {
         assert!(!key_held_after(0, 0), "no read is no key");
     }
 
+    /// The wait of one settle in seconds: `ticks` of which the first may be cut short, `cycles` clk_ref cycles each
+    fn settle_s(ticks: u32, cycles: u32, clk_ref_hz: f64) -> (f64, f64) {
+        let tick = cycles as f64 / clk_ref_hz;
+        ((ticks - 1) as f64 * tick, ticks as f64 * tick)
+    }
+
     #[test]
-    fn the_settle_wait_lasts_at_the_fastest_clock() {
-        assert_eq!(key_settle_cycles(), 15_000, "100 us at 150 MHz");
-        let at_rosc_ms = key_settle_cycles() as f64 / 11.0e6 * 1e3 * KEY_READS as f64;
-        assert!(
-            at_rosc_ms < 30.0,
-            "the whole read stays short on the ring oscillator: {at_rosc_ms} ms"
+    fn the_settle_wait_lasts_at_the_fastest_clk_ref() {
+        for cycles in [1, 12, 24, OWN_TICK_CYCLES, 100, 511] {
+            // clk_ref cycles of the shortest wait, against KEY_SETTLE's at the fastest clk_ref, in whole numbers
+            let shortest = (settle_ticks(cycles) as u64 - 1) * cycles as u64;
+            let needed = (KEY_SETTLE.as_nanos() as u64 * CLK_REF_MAX_HZ).div_ceil(1_000_000_000);
+            assert!(
+                shortest >= needed,
+                "{cycles} cycles a tick: {shortest} of {needed}"
+            );
+        }
+        assert_eq!(
+            settle_ticks(0),
+            settle_ticks(1),
+            "no cycle count waits as one"
         );
+    }
+
+    #[test]
+    fn the_key_read_stays_short_on_the_boot_clock() {
+        // the ROM's tick (24 cycles) on the ring oscillator's 11 MHz nominal and 4.6 MHz slowest (datasheet 8.3.1);
+        // truekeys measured 130 ms for two keys when the wait counted 150 MHz cycles of an 11 MHz clk_sys
+        let ticks = settle_ticks(24);
+        let (_, nominal) = settle_s(ticks, 24, 11.0e6);
+        let (_, slowest) = settle_s(ticks, 24, 4.6e6);
+        let nominal_ms = nominal * KEY_READS as f64 * 1e3;
+        let slowest_ms = slowest * KEY_READS as f64 * 1e3;
+        assert!(nominal_ms < 4.0, "a key at 11 MHz: {nominal_ms} ms");
+        assert!(slowest_ms < 9.0, "a key at 4.6 MHz: {slowest_ms} ms");
+    }
+
+    #[test]
+    fn the_rom_tick_is_used_only_when_it_runs() {
+        assert!(tick_usable(TICK_ENABLE | 2, 24), "as the ROM leaves it");
+        assert!(!tick_usable(0, 24), "stopped");
+        assert!(!tick_usable(TICK_ENABLE, 0), "no cycle count");
+        assert!(!tick_usable(TICK_ENABLE, 0x200), "count bits 8:0 only");
     }
 
     #[test]

@@ -131,18 +131,112 @@ pub const KEY_READS: u32 = 16;
 /// Time for a column to settle after its row goes low, and between two reads: a weak pull-up (up to 86 kΩ) charges
 /// the line and anything else on it.
 pub const KEY_SETTLE: Duration = Duration::from_micros(100);
-/// The fastest clk_sys the chip runs at before the firmware's clocks: the ROM's and the clocks' limit, 150 MHz.
-pub const CLK_SYS_MAX_HZ: u64 = 150_000_000;
+/// The fastest clk_ref, which TIMER0's tick generator counts: "The maximum clk_ref frequency is 25 MHz" (datasheet
+/// 8.2.2). Before the firmware's clocks the ROM runs it from the ring oscillator, nominally 11 MHz, while clk_sys
+/// runs at up to 96 MHz on A3 (datasheet 8.3.1), so ticks bound a wait where cycles of clk_sys cannot.
+pub const CLK_REF_MAX_HZ: u64 = 25_000_000;
+/// clk_ref cycles a tick when the read starts TIMER0's tick generator itself: 1 us at [CLK_REF_MAX_HZ].
+pub const OWN_TICK_CYCLES: u32 = 25;
 
-/// Busy-wait cycles of [KEY_SETTLE] at [CLK_SYS_MAX_HZ]: at least that long at any clock before the firmware's.
-pub const fn key_settle_cycles() -> u32 {
-    (KEY_SETTLE.as_nanos() as u64 * CLK_SYS_MAX_HZ).div_ceil(1_000_000_000) as u32
+/// TIMER0's tick generator as found (TICKS.TIMER0_CTRL, TIMER0_CYCLES) gives ticks to wait on: enabled, with a
+/// cycle count. The boot ROM leaves it running at 24 clk_ref cycles a tick; otherwise the read starts it with
+/// [OWN_TICK_CYCLES] and puts it back after.
+pub const fn tick_usable(ctrl: u32, cycles: u32) -> bool {
+    ctrl & TICK_ENABLE != 0 && cycles & TICK_CYCLES_MASK != 0
+}
+
+/// TICKS.TIMER0_CTRL's ENABLE bit (datasheet 8.5.2)
+pub const TICK_ENABLE: u32 = 1;
+/// TICKS.TIMER0_CYCLES's count, bits 8:0
+pub const TICK_CYCLES_MASK: u32 = 0x1ff;
+
+/// TIMER0 ticks to wait for [KEY_SETTLE] when a tick is `cycles_per_tick` clk_ref cycles: at least [KEY_SETTLE] at
+/// [CLK_REF_MAX_HZ], one more for the tick already under way when the wait starts.
+pub const fn settle_ticks(cycles_per_tick: u32) -> u32 {
+    let cycles = (KEY_SETTLE.as_nanos() as u64 * CLK_REF_MAX_HZ).div_ceil(1_000_000_000);
+    let per_tick = if cycles_per_tick == 0 {
+        1
+    } else {
+        cycles_per_tick as u64
+    };
+    cycles.div_ceil(per_tick) as u32 + 1
 }
 
 /// The key is held: `lows` of `reads` read low, and there was a read. A bounce or noise reads high once and the key
 /// counts as not held.
 pub const fn key_held_after(lows: u32, reads: u32) -> bool {
     reads > 0 && lows == reads
+}
+
+/// IO_BANK0 GPIOn_CTRL's FUNCSEL for SIO, the processors' own GPIO
+pub const FUNCSEL_SIO: u32 = 5;
+
+/// A pin's SIO output: enabled, and its level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Output {
+    /// SIO GPIO_OE
+    pub enabled: bool,
+    /// SIO GPIO_OUT
+    pub high: bool,
+}
+
+/// The registers of a key's two pins that one read uses: the chip's in `keys_held`, a model of them in the tests.
+pub trait KeyPins {
+    /// The PADS_BANK0 register of `gpio`
+    fn pad(&mut self, gpio: u8) -> u32;
+    /// Writes the PADS_BANK0 register of `gpio`
+    fn set_pad(&mut self, gpio: u8, value: u32);
+    /// IO_BANK0 GPIOn_CTRL of `gpio`
+    fn ctrl(&mut self, gpio: u8) -> u32;
+    /// Writes IO_BANK0 GPIOn_CTRL of `gpio`
+    fn set_ctrl(&mut self, gpio: u8, value: u32);
+    /// The SIO output of `gpio`
+    fn output(&mut self, gpio: u8) -> Output;
+    /// Sets the SIO output of `gpio`: its level first, then its enable
+    fn set_output(&mut self, gpio: u8, output: Output);
+    /// SIO GPIO_IN of `gpio` reads low
+    fn is_low(&mut self, gpio: u8) -> bool;
+    /// Waits [KEY_SETTLE] or longer
+    fn settle(&mut self);
+}
+
+/// Reads `key` [KEY_READS] times, its row driven low and its column through the pull-up; returns how many read
+/// low. Leaves both pins as it found them, the pads last: a pad's ISO bit latches the output enable, level and pulls
+/// it is given when set (datasheet 9.7), so the row is released and the pulls are back before it is set again.
+pub fn read_key(pins: &mut impl KeyPins, key: MatrixKey) -> u32 {
+    let found_ctrl = [pins.ctrl(key.row), pins.ctrl(key.column)];
+    let found_pad = [pins.pad(key.row), pins.pad(key.column)];
+    let found_output = pins.output(key.row);
+
+    pins.set_pad(key.column, pad_for_column(found_pad[1]));
+    pins.set_ctrl(key.column, FUNCSEL_SIO);
+    pins.set_output(
+        key.row,
+        Output {
+            enabled: true,
+            high: false,
+        },
+    );
+    pins.set_ctrl(key.row, FUNCSEL_SIO);
+    pins.set_pad(key.row, pad_for_row(found_pad[0]));
+
+    let mut lows = 0;
+    for _ in 0..KEY_READS {
+        pins.settle();
+        if pins.is_low(key.column) {
+            lows += 1;
+        }
+    }
+
+    pins.set_output(key.row, found_output);
+    pins.set_ctrl(key.row, found_ctrl[0]);
+    pins.set_ctrl(key.column, found_ctrl[1]);
+    for (gpio, found) in [(key.row, found_pad[0]), (key.column, found_pad[1])] {
+        // the pulls as found while the latch follows them, then the latch as found
+        pins.set_pad(gpio, found & !pad::ISO);
+        pins.set_pad(gpio, found);
+    }
+    lows
 }
 
 /// PADS_BANK0 GPIO register bits (datasheet 9.11.3)

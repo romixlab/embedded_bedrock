@@ -715,10 +715,14 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   keeps in BOOT_INFO for a host to read over PICOBOOT (read back after a rescue on truekeys (RP2350 A2, over USB, 15 Dec 2026)).
 - 🧪 **ROB-19 RP2350 early key read**: `bedrock_rom_boot` feature `rp235x`: `keys_held([MatrixKey; N])` reads keys of
   a diode matrix with plain GPIO first thing after reset, before the clocks: the GPIO banks out of reset, then per key
-  its row driven low and its column read 16 times 100 us apart through the pad's pull-up, both pins left as found.
-  `bootsel_if_key_held` reboots into BOOTSEL when one is held. RP2350-E9 (A2 pad leakage) does not apply: "The pad
-  pull-up still works". Host tests cover the pad values and the decision; on truekeys (RP2350 A2) an image that reads
-  space inverted reached BOOTSEL over USB with no probe, and the good image reads both of its keys free.
+  its row driven low and its column read 16 times through the pad's pull-up, each after 100 us or more counted in
+  TIMER0 ticks of clk_ref (at most 25 MHz), not clk_sys cycles, whose rate the ROM leaves open (two keys took 130 ms on
+  truekeys when counted in cycles); `keys_lows` gives the counts for a log. Both pins are left as found, the pads'
+  isolation latch (datasheet 9.7) set last, after the row is released. `bootsel_if_key_held` reboots into BOOTSEL
+  when one is held. RP2350-E9 (A2 pad leakage) does not apply: "The pad pull-up still works". Host tests cover the
+  pad values, the tick bound and the read on a model of the pins and their latches; on truekeys (RP2350 A2) an image
+  that reads space inverted reached BOOTSEL over USB with no probe and the good image reads both of its keys free,
+  but space held at plug-in read free once (15 Dec 2026), not yet explained.
 - ✅ **ROB-20 RP2350 A/B partitions with try before you buy**: `bedrock_rom_boot::tbyb` encodes an A/B partition
   table for slot 0 (`AbLayout::table`, singleton, B linked to A, unpartitioned space open and accepting ABSOLUTE UF2s
   per RP2350-E10), decodes the ROM's BOOT_INFO and gives the trial deadline (`trial_go_on`, 15 s, under the ROM's
