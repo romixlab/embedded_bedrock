@@ -243,6 +243,54 @@ mod rp {
     }
 
     #[test]
+    fn a_key_is_held_only_when_every_read_is_low() {
+        assert!(key_held_after(KEY_READS, KEY_READS));
+        assert!(!key_held_after(KEY_READS - 1, KEY_READS), "one bounce");
+        assert!(!key_held_after(0, KEY_READS));
+        assert!(!key_held_after(0, 0), "no read is no key");
+    }
+
+    #[test]
+    fn the_settle_wait_lasts_at_the_fastest_clock() {
+        assert_eq!(key_settle_cycles(), 15_000, "100 us at 150 MHz");
+        let at_rosc_ms = key_settle_cycles() as f64 / 11.0e6 * 1e3 * KEY_READS as f64;
+        assert!(
+            at_rosc_ms < 30.0,
+            "the whole read stays short on the ring oscillator: {at_rosc_ms} ms"
+        );
+    }
+
+    #[test]
+    fn column_pad_reads_through_the_pull_up() {
+        // reset value: ISO, PDE, drive 4 mA, Schmitt
+        let reset = pad::ISO | pad::PDE | 1 << 4 | 1 << 1;
+        let column = pad_for_column(reset);
+        assert_eq!(column & (pad::ISO | pad::PDE), 0, "RP2350-E9: no pull-down");
+        assert_eq!(
+            column & (pad::PUE | pad::IE | pad::OD),
+            pad::PUE | pad::IE | pad::OD
+        );
+        assert_eq!(
+            column & (3 << 4 | 1 << 1),
+            1 << 4 | 1 << 1,
+            "drive and Schmitt kept"
+        );
+    }
+
+    #[test]
+    fn row_pad_drives_without_input_or_pulls() {
+        let reset = pad::ISO | pad::PDE | 1 << 4 | 1 << 1;
+        let row = pad_for_row(reset | pad::PUE | pad::IE | pad::OD);
+        assert_eq!(row, 1 << 4 | 1 << 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "two GPIOs")]
+    fn a_key_needs_two_gpios() {
+        let _ = MatrixKey::new(7, 7);
+    }
+
+    #[test]
     fn reboot_types_match_the_datasheet() {
         assert_eq!(REBOOT_TYPE_NORMAL, 0);
         assert_eq!(REBOOT_TYPE_BOOTSEL, 2);

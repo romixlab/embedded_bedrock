@@ -5,7 +5,8 @@
 //!
 //! The RP2350 (feature `rp235x`, ROB-18) has the same reboots and rescue into its boot ROM's BOOTSEL; its run of
 //! abnormal resets is `bedrock_crash`'s record and [RescuePolicy](https://docs.rs/bedrock_crash), not the boot word
-//! ([rp] has the ROM's codes and the errata it follows).
+//! ([rp] has the ROM's codes and the errata it follows). It also reads matrix keys before the clocks (ROB-19,
+//! `keys_held`), so a key held at plug-in can ask for BOOTSEL (`bootsel_if_key_held`).
 //!
 //! The firmware sits alone at the start of flash; the ROM's USB DFU (`ww dfu stm32 flash`) is the updater.
 //!

@@ -20,8 +20,9 @@
 
 use crate::Reboot;
 use crate::rp::{
-    Bootsel, REBOOT_DELAY, REBOOT_NO_RETURN_ON_SUCCESS, REBOOT_TYPE_BOOTSEL, ROM_MAGIC,
-    RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, rom_code,
+    Bootsel, KEY_READS, MatrixKey, REBOOT_DELAY, REBOOT_NO_RETURN_ON_SUCCESS, REBOOT_TYPE_BOOTSEL,
+    ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, key_held_after, key_settle_cycles,
+    pad_for_column, pad_for_row, rom_code,
 };
 use cortex_m::peripheral::SCB;
 
@@ -33,6 +34,24 @@ const PSM_FRCE_OFF: usize = 0x4001_8004;
 const ROM_MAGIC_ADDR: usize = 0x0000_0010;
 /// ROM address of the 16-bit pointer to `rom_table_lookup` (datasheet 5.4.1, table 464).
 const ROM_TABLE_LOOKUP_ADDR: usize = 0x0000_0016;
+
+/// RESETS.RESET, its atomic clear alias, and RESET_DONE (datasheet 7.5.3, 2.1.3).
+const RESETS_RESET_CLR: usize = 0x4002_0000 + 0x3000;
+const RESETS_RESET_DONE: usize = 0x4002_0008;
+/// RESETS bits of IO_BANK0 and PADS_BANK0
+const RESETS_GPIO_BANKS: u32 = 1 << 6 | 1 << 9;
+/// IO_BANK0 GPIO0_CTRL; GPIOn_CTRL is 8 bytes further per GPIO (datasheet 9.11.1).
+const IO_BANK0_GPIO0_CTRL: usize = 0x4002_8004;
+/// PADS_BANK0 GPIO0; GPIOn is 4 bytes further per GPIO (datasheet 9.11.3).
+const PADS_BANK0_GPIO0: usize = 0x4003_8004;
+/// IO_BANK0 function select of a pin SIO drives
+const FUNCSEL_SIO: u32 = 5;
+/// SIO GPIO_IN, GPIO_OUT_CLR, GPIO_OE_SET, GPIO_OE_CLR of GPIO 0 to 31, the next word's of 32 to 47 at +4
+/// (datasheet 3.1.11).
+const SIO_GPIO_IN: usize = 0xd000_0004;
+const SIO_GPIO_OUT_CLR: usize = 0xd000_0020;
+const SIO_GPIO_OE_SET: usize = 0xd000_0038;
+const SIO_GPIO_OE_CLR: usize = 0xd000_0040;
 
 type RomTableLookup = unsafe extern "C" fn(code: u32, mask: u32) -> usize;
 type RomReboot = unsafe extern "C" fn(flags: u32, delay_ms: u32, p0: u32, p1: u32) -> i32;
@@ -116,4 +135,85 @@ pub fn rescue() -> ! {
 /// This boot is healthy: the run of abnormal resets ends ([bedrock_crash::mark_healthy]).
 pub fn mark_healthy() {
     bedrock_crash::mark_healthy();
+}
+
+/// A pin's SIO register of `base` (GPIO 0 to 31) and its bit: GPIO 32 to 47 are in the next word.
+fn sio_reg(base: usize, gpio: u8) -> (*mut u32, u32) {
+    (
+        (base + 4 * (gpio as usize / 32)) as *mut u32,
+        1 << (gpio % 32),
+    )
+}
+
+/// The key is held now: its row driven low, its column read [KEY_READS] times through the pull-up ([keys_held]
+/// with one key).
+pub fn key_held(key: MatrixKey) -> bool {
+    let [held] = keys_held([key]);
+    held
+}
+
+/// Which of `keys` are held now, in one early read: takes the GPIO banks out of reset when the ROM left them there,
+/// then reads each key in turn, its row driven low and its column read [KEY_READS] times through the pull-up, and
+/// leaves its two pins as it found them before the next. Works from the reset state, before the clocks; at most
+/// about 25 ms a key on the ring oscillator.
+pub fn keys_held<const N: usize>(keys: [MatrixKey; N]) -> [bool; N] {
+    let reset_clr = RESETS_RESET_CLR as *mut u32;
+    let reset_done = RESETS_RESET_DONE as *const u32;
+    // SAFETY: RESETS' clear alias and RESET_DONE; taking IO_BANK0 and PADS_BANK0 out of reset changes no pin
+    unsafe {
+        reset_clr.write_volatile(RESETS_GPIO_BANKS);
+        while reset_done.read_volatile() & RESETS_GPIO_BANKS != RESETS_GPIO_BANKS {}
+    }
+    keys.map(read_key)
+}
+
+/// One key of [keys_held], with the GPIO banks out of reset.
+fn read_key(key: MatrixKey) -> bool {
+    let row_ctrl = (IO_BANK0_GPIO0_CTRL + 8 * key.row as usize) as *mut u32;
+    let column_ctrl = (IO_BANK0_GPIO0_CTRL + 8 * key.column as usize) as *mut u32;
+    let row_pad = (PADS_BANK0_GPIO0 + 4 * key.row as usize) as *mut u32;
+    let column_pad = (PADS_BANK0_GPIO0 + 4 * key.column as usize) as *mut u32;
+    let (out_clr, row_bit) = sio_reg(SIO_GPIO_OUT_CLR, key.row);
+    let (oe_set, _) = sio_reg(SIO_GPIO_OE_SET, key.row);
+    let (oe_clr, _) = sio_reg(SIO_GPIO_OE_CLR, key.row);
+    let (gpio_in, column_bit) = sio_reg(SIO_GPIO_IN, key.column);
+    // SAFETY: IO_BANK0, PADS_BANK0 and SIO registers of the key's two pins (MatrixKey::new checked them); the
+    // caller runs before anything else uses them
+    unsafe {
+        let found = [
+            row_ctrl.read_volatile(),
+            column_ctrl.read_volatile(),
+            row_pad.read_volatile(),
+            column_pad.read_volatile(),
+        ];
+        column_pad.write_volatile(pad_for_column(found[3]));
+        column_ctrl.write_volatile(FUNCSEL_SIO);
+        out_clr.write_volatile(row_bit);
+        oe_set.write_volatile(row_bit);
+        row_ctrl.write_volatile(FUNCSEL_SIO);
+        row_pad.write_volatile(pad_for_row(found[2]));
+
+        let mut lows = 0;
+        for _ in 0..KEY_READS {
+            cortex_m::asm::delay(key_settle_cycles());
+            if gpio_in.read_volatile() & column_bit == 0 {
+                lows += 1;
+            }
+        }
+
+        row_pad.write_volatile(found[2]);
+        oe_clr.write_volatile(row_bit);
+        row_ctrl.write_volatile(found[0]);
+        column_ctrl.write_volatile(found[1]);
+        column_pad.write_volatile(found[3]);
+        key_held_after(lows, KEY_READS)
+    }
+}
+
+/// BOOTSEL when `key` is held now ([key_held]); returns otherwise. Call it first thing after reset, before the
+/// clocks and USB, so a firmware that fails anywhere later still gets to BOOTSEL.
+pub fn bootsel_if_key_held(key: MatrixKey) {
+    if key_held(key) {
+        reboot_into_bootsel(Bootsel::default());
+    }
 }

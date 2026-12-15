@@ -64,3 +64,71 @@ pub const FRCE_OFF_PROC1: u32 = 1 << 24;
 pub const fn frce_off_for_reboot(found: u32) -> u32 {
     found & FRCE_OFF_PROC1
 }
+
+/// A key of a diode matrix that firmware reads with plain GPIO first thing after reset, before the clocks: its row
+/// driven low, its column read through the pad's pull-up ([keys_held](crate::keys_held)). Held at reset, one asks
+/// for BOOTSEL ([bootsel_if_key_held](crate::bootsel_if_key_held)); the firmware gives the others their meaning.
+///
+/// RP2350-E9 "Increased leakage current on Bank 0 GPIO when pad input is enabled" (A2) does not bite this read: the
+/// erratum's leakage holds an input at about 2.2 V against a pull-down, while "The pad pull-up still works", and a
+/// held key pulls the column to the low row through its diode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct MatrixKey {
+    /// GPIO of the key's row, driven low while the column is read
+    pub row: u8,
+    /// GPIO of the key's column, an input with the pad's pull-up
+    pub column: u8,
+}
+
+impl MatrixKey {
+    /// The key on `row` and `column`, two different GPIOs of bank 0 (GPIO 0 to 47).
+    pub const fn new(row: u8, column: u8) -> Self {
+        assert!(row != column, "a key's row and column are two GPIOs");
+        assert!(row < 48 && column < 48, "bank 0 has GPIO 0 to 47");
+        Self { row, column }
+    }
+}
+
+/// Reads of the column, each after [KEY_SETTLE]; the key is held when every one reads low.
+pub const KEY_READS: u32 = 16;
+/// Time for a column to settle after its row goes low, and between two reads: a weak pull-up (up to 86 kΩ) charges
+/// the line and anything else on it.
+pub const KEY_SETTLE: Duration = Duration::from_micros(100);
+/// The fastest clk_sys the chip runs at before the firmware's clocks: the ROM's and the clocks' limit, 150 MHz.
+pub const CLK_SYS_MAX_HZ: u64 = 150_000_000;
+
+/// Busy-wait cycles of [KEY_SETTLE] at [CLK_SYS_MAX_HZ]: at least that long at any clock before the firmware's.
+pub const fn key_settle_cycles() -> u32 {
+    (KEY_SETTLE.as_nanos() as u64 * CLK_SYS_MAX_HZ).div_ceil(1_000_000_000) as u32
+}
+
+/// The key is held: `lows` of `reads` read low, and there was a read. A bounce or noise reads high once and the key
+/// counts as not held.
+pub const fn key_held_after(lows: u32, reads: u32) -> bool {
+    reads > 0 && lows == reads
+}
+
+/// PADS_BANK0 GPIO register bits (datasheet 9.11.3)
+pub mod pad {
+    /// Pull-down enable
+    pub const PDE: u32 = 1 << 2;
+    /// Pull-up enable
+    pub const PUE: u32 = 1 << 3;
+    /// Input enable
+    pub const IE: u32 = 1 << 6;
+    /// Output disable
+    pub const OD: u32 = 1 << 7;
+    /// Isolation: the pad keeps its state until cleared
+    pub const ISO: u32 = 1 << 8;
+}
+
+/// The pad of a column: input with the pull-up, no output, not isolated; drive strength and slew as `found`.
+pub const fn pad_for_column(found: u32) -> u32 {
+    (found & !(pad::PDE | pad::ISO)) | pad::PUE | pad::IE | pad::OD
+}
+
+/// The pad of a row: output, no input buffer and no pulls, not isolated; drive strength and slew as `found`.
+pub const fn pad_for_row(found: u32) -> u32 {
+    found & !(pad::PDE | pad::PUE | pad::IE | pad::OD | pad::ISO)
+}
