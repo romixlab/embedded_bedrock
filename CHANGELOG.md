@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Added
 
 - `bedrock_crash`: counts consecutive abnormal and watchdog resets; `RescuePolicy` says when to enter the ROM bootloader (ROB-16).
