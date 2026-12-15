@@ -282,8 +282,8 @@ fn fault_text() {
 
 #[test]
 fn layout_is_stable() {
-    // 93 words; a change here needs a new MAGIC so old records are dropped
-    assert_eq!(size_of::<Record>(), 376);
+    // 96 words; a change here needs a new MAGIC so old records are dropped
+    assert_eq!(size_of::<Record>(), 384);
 }
 
 #[test]
@@ -340,4 +340,127 @@ fn return_addresses_follow_a_call() {
         "start of .text"
     );
     assert!(!is_return_address(0x0800_2001, text, code), "past .text");
+}
+
+fn rescue_due(r: &Record) -> bool {
+    RescuePolicy::DEFAULT.rescue_due(&r.view())
+}
+
+#[test]
+fn three_crashes_in_a_row_call_for_the_rescue() {
+    let mut r = Record::empty();
+    r.on_boot(Cause::PowerOn);
+    for n in 1..=3 {
+        fault(&mut r, Some(20));
+        r.on_boot(Cause::Software);
+        assert_eq!(r.view().abnormal_streak, n, "crash {n} counts");
+        assert_eq!(rescue_due(&r), n == 3, "rescue only at the third crash");
+    }
+}
+
+#[test]
+fn panic_lockup_and_watchdog_count_together() {
+    let mut r = Record::empty();
+    r.on_boot(Cause::PowerOn);
+    r.capture(Cause::Panic, Some(21), &ID, |_| {});
+    r.on_boot(Cause::Software);
+    r.on_boot(Cause::Lockup);
+    assert!(!rescue_due(&r), "two abnormal resets are not enough");
+    r.on_boot(Cause::Watchdog);
+    let v = r.view();
+    assert_eq!((v.abnormal_streak, v.watchdog_streak), (3, 1));
+    assert!(
+        rescue_due(&r),
+        "a panic, a lockup and a watchdog reset are three in a row"
+    );
+}
+
+#[test]
+fn healthy_mark_ends_the_crash_run_only() {
+    let mut r = Record::empty();
+    r.on_boot(Cause::PowerOn);
+    r.on_boot(Cause::Watchdog);
+    r.on_boot(Cause::Watchdog);
+    r.healthy();
+    assert!(r.is_valid(), "the mark seals the record");
+    let v = r.view();
+    assert_eq!((v.abnormal_streak, v.watchdog_streak), (0, 2));
+    r.on_boot(Cause::Fault);
+    r.on_boot(Cause::Fault);
+    assert!(!rescue_due(&r), "two crashes after the mark");
+}
+
+#[test]
+fn watchdog_resets_after_the_healthy_mark_still_call_for_the_rescue() {
+    let mut r = Record::empty();
+    r.on_boot(Cause::PowerOn);
+    for n in 1..=3 {
+        r.healthy();
+        r.on_boot(Cause::Watchdog);
+        assert_eq!(rescue_due(&r), n == 3, "watchdog reset {n}");
+    }
+}
+
+#[test]
+fn other_resets_end_both_runs() {
+    for cause in [
+        Cause::PowerOn,
+        Cause::Brownout,
+        Cause::Pin,
+        Cause::Software,
+        Cause::Updated,
+        Cause::Undetermined,
+    ] {
+        let mut r = Record::empty();
+        r.on_boot(Cause::PowerOn);
+        r.on_boot(Cause::Watchdog);
+        r.on_boot(Cause::Watchdog);
+        r.on_boot(cause);
+        let v = r.view();
+        assert_eq!(
+            (v.abnormal_streak, v.watchdog_streak),
+            (0, 0),
+            "{cause:?} ends the runs"
+        );
+    }
+}
+
+#[test]
+fn start_over_gives_the_firmware_its_tries_again() {
+    let mut r = Record::empty();
+    r.on_boot(Cause::PowerOn);
+    for _ in 0..3 {
+        r.on_boot(Cause::Watchdog);
+    }
+    assert!(rescue_due(&r), "three watchdog resets");
+    r.start_over();
+    assert!(r.is_valid(), "start_over seals the record");
+    assert!(
+        !rescue_due(&r),
+        "the rescue does not repeat at the next boot"
+    );
+    let v = r.view();
+    assert_eq!((v.abnormal_streak, v.watchdog_streak), (0, 0));
+}
+
+#[test]
+fn healthy_on_garbage_starts_a_valid_record() {
+    let mut r = garbage(9);
+    r.healthy();
+    assert!(
+        r.is_valid(),
+        "a mark on garbage leaves a valid empty record"
+    );
+    assert_eq!(r.view().boot_count, 0);
+}
+
+#[test]
+fn streaks_saturate() {
+    let mut r = Record::empty();
+    r.abnormal_streak = u32::MAX;
+    r.watchdog_streak = u32::MAX;
+    r.seal();
+    r.on_boot(Cause::Watchdog);
+    let v = r.view();
+    assert_eq!((v.abnormal_streak, v.watchdog_streak), (u32::MAX, u32::MAX));
 }

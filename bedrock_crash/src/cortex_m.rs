@@ -20,7 +20,7 @@ static BUILD_ID_LEN: AtomicUsize = AtomicUsize::new(0);
 const WORDS: usize = size_of::<Record>() / 4;
 
 /// Copy the RAM record into `dst` word by word with volatile reads: its content comes from before the reset, the
-/// compiler must not assume anything about it. Fills the caller's storage, so the 376-byte record is on the stack
+/// compiler must not assume anything about it. Fills the caller's storage, so the 384-byte record is on the stack
 /// once, not copied again on return.
 fn load_into(dst: &mut MaybeUninit<Record>) -> &mut Record {
     let src = addr_of!(RECORD) as *const u32;
@@ -79,6 +79,30 @@ pub fn boot(hw: Cause, build_id: &'static [u8]) -> Snapshot {
 pub fn clear(snapshot: &mut Snapshot) {
     snapshot.clear_snapshot();
     cortex_m::interrupt::free(|_| store(&snapshot.record));
+}
+
+/// Runs `f` on the RAM record in place, with interrupts off, then writes its cache lines back: no copy of the
+/// 384-byte record on the stack. `f` seals the record.
+fn update_in_place(f: impl FnOnce(&mut Record)) {
+    critical_section::with(|_| {
+        // SAFETY: every bit pattern is a valid `Record` (integers and integer arrays) and `f` checks it first;
+        // interrupts are off, so only a fault handler can preempt, and it copies the record, never keeps a reference
+        let r = unsafe { &mut *addr_of_mut!(RECORD).cast::<Record>() };
+        f(r);
+        clean_dcache(r as *const Record as usize, size_of::<Record>());
+    });
+}
+
+/// This boot ran [RescuePolicy::healthy_after](crate::RescuePolicy::healthy_after): the run of abnormal resets
+/// ends ([Record::healthy]). Call it once per boot, from thread mode.
+pub fn mark_healthy() {
+    update_in_place(Record::healthy);
+}
+
+/// The rescue takes over: both runs of resets start over ([Record::start_over]). Call it right before the reset
+/// into the rescue.
+pub fn start_over() {
+    update_in_place(Record::start_over);
 }
 
 /// Mark the coming reset as `cause` (e.g. [Cause::Updated] right before resetting into a new image) and reset.

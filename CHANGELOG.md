@@ -9,6 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Added
+
+- `bedrock_crash`: counts consecutive abnormal and watchdog resets; `RescuePolicy` says when to enter the ROM bootloader (ROB-16).
+
+### Changed
+
+- `bedrock_crash`: record layout v3, 384 bytes; a record of an older layout reads as lost once (ROB-16).
+
 ## [0.9.0] - 2026-12-14
 
 ### Added

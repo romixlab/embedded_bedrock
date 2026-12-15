@@ -694,6 +694,13 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   `-Zlocation-detail=none` (TPL-81) the message has no `file:line`, so the host names the panic site from these
   addresses and the ELF of the record's build id. Heuristic tested on the host; open: a forced panic on a board
   decoded by the host side.
+- 🧪 **ROB-16 Boot-loop rescue policy**: `bedrock_crash`'s record counts consecutive abnormal resets (panic, fault,
+  lockup, watchdog) and, apart, consecutive watchdog resets. `RescuePolicy` says when the firmware goes to the ROM
+  bootloader instead of starting: `DEFAULT` is 3 abnormal resets without a healthy mark (`mark_healthy`, after 10 s
+  up), or 3 watchdog resets in a row, healthy or not. Any other reset ends both runs; `start_over` clears them before
+  the rescue. Record layout v3 (384 bytes). Host tests cover the counting. On truekeys (RP2350 A2) a firmware that
+  panics 20 ms or 1.5 s after boot, and one that hangs, reach BOOTSEL after the third abnormal reset, and the record
+  survives each watchdog reset.
 - ✅ **ROB-12 flip-link was never used**: the template's `build.rs` printed `cargo:rustc-linker=flip-link`, which is
   not a build-script directive (Cargo ignored it), so generated firmware linked with plain rust-lld and `.data` /
   `.bss` sat at the start of RAM. Fixed 15 Oct 2026: `linker = "flip-link"` under `[target.<triple>]` in

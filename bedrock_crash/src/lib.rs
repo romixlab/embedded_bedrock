@@ -75,6 +75,52 @@ impl Cause {
     pub fn power_lost(self) -> bool {
         matches!(self, Cause::PowerOn | Cause::Brownout)
     }
+
+    /// The firmware failed: a fault, a panic, a lockup or a watchdog timeout. These count towards the rescue
+    /// ([RescuePolicy]); every other cause ends a run of them.
+    pub fn abnormal(self) -> bool {
+        matches!(
+            self,
+            Cause::Fault | Cause::Panic | Cause::Lockup | Cause::Watchdog
+        )
+    }
+}
+
+/// When a run of abnormal resets sends the firmware to its rescue (ROB-16): on an RP2040 / RP2350 the boot ROM's
+/// BOOTSEL, on an STM32 its ROM bootloader. A firmware that crashes or hangs at every start then still takes an
+/// update over USB.
+///
+/// Two runs count, both kept in the [Record] across resets:
+///
+/// - [crashes_max](Self::crashes_max) abnormal resets in a row ([Cause::abnormal]), each before its boot ran
+///   [healthy_after](Self::healthy_after): the firmware marks a boot healthy after that time (`mark_healthy`), which
+///   ends the run. Any other reset (power-on, reset pin, a requested reboot, an update, a debugger) ends it too.
+/// - [watchdog_resets_max](Self::watchdog_resets_max) watchdog resets in a row, however long each boot ran: a hang
+///   that comes after the healthy mark. Only a reset of another cause ends this run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RescuePolicy {
+    /// Abnormal resets in a row, each within [healthy_after](Self::healthy_after) of its boot, that call for the
+    /// rescue.
+    pub crashes_max: u8,
+    /// Watchdog resets in a row that call for the rescue.
+    pub watchdog_resets_max: u8,
+    /// How long a boot runs before the firmware marks it healthy: the window of a crash run.
+    pub healthy_after: core::time::Duration,
+}
+
+impl RescuePolicy {
+    /// Three abnormal resets within 10 s of their boots, or three watchdog resets in a row.
+    pub const DEFAULT: Self = Self {
+        crashes_max: 3,
+        watchdog_resets_max: 3,
+        healthy_after: core::time::Duration::from_secs(10),
+    };
+
+    /// Whether this boot goes to the rescue instead of starting the firmware, from the record as `boot` left it.
+    pub fn rescue_due(&self, view: &View<'_>) -> bool {
+        view.abnormal_streak >= u32::from(self.crashes_max)
+            || view.watchdog_streak >= u32::from(self.watchdog_resets_max)
+    }
 }
 
 /// Exception frame and fault status registers of a Cortex-M core, the fields of `ww_firmware_info::CortexMFault`.
@@ -139,8 +185,8 @@ pub const MESSAGE_LEN: usize = 128;
 pub const BUILD_ID_LEN: usize = 32;
 const REGS_WORDS: usize = 9;
 
-/// "BCR" + layout version 2. A new layout changes the last byte, so an old record is dropped, never misread.
-const MAGIC: u32 = 0xB0C2_5202;
+/// "BCR" + layout version 3. A new layout changes the last byte, so an old record is dropped, never misread.
+const MAGIC: u32 = 0xB0C2_5203;
 
 /// The record as it lies in RAM. All fields are plain words or bytes, so any bit pattern is a valid value; validity
 /// is decided by [Record::is_valid] (magic, CRC, bounds).
@@ -170,6 +216,10 @@ pub struct Record {
     message: [u8; MESSAGE_LEN],
     /// Boots since the stored crash was saved: 0 when the last reset was the crash.
     crash_age: u32,
+    /// Abnormal resets ([Cause::abnormal]) in a row since the last healthy mark ([Record::healthy]).
+    abnormal_streak: u32,
+    /// Watchdog resets in a row; only a reset of another cause ends the run.
+    watchdog_streak: u32,
     crc: u32,
 }
 
@@ -198,12 +248,14 @@ impl Record {
             message_len: 0,
             message: [0; MESSAGE_LEN],
             crash_age: 0,
+            abnormal_streak: 0,
+            watchdog_streak: 0,
             crc: 0,
         }
         .sealed()
     }
 
-    /// Make this the empty record in place: no 376-byte temporary on the stack, which [Record::empty] costs at
+    /// Make this the empty record in place: no 384-byte temporary on the stack, which [Record::empty] costs at
     /// run time (it is built and then copied).
     pub fn reset(&mut self) {
         self.magic = MAGIC;
@@ -222,6 +274,8 @@ impl Record {
         self.message_len = 0;
         self.message = [0; MESSAGE_LEN];
         self.crash_age = 0;
+        self.abnormal_streak = 0;
+        self.watchdog_streak = 0;
         self.seal();
     }
 
@@ -272,8 +326,39 @@ impl Record {
         self.pending = 0;
         self.boot_count = self.boot_count.saturating_add(1);
         self.last_cause = cause as u32;
+        self.abnormal_streak = if cause.abnormal() {
+            self.abnormal_streak.saturating_add(1)
+        } else {
+            0
+        };
+        self.watchdog_streak = if cause == Cause::Watchdog {
+            self.watchdog_streak.saturating_add(1)
+        } else {
+            0
+        };
         self.seal();
         cause
+    }
+
+    /// This boot ran long enough ([RescuePolicy::healthy_after]): the run of abnormal resets ends. A run of watchdog
+    /// resets goes on, as a hang may come later than the healthy mark.
+    pub fn healthy(&mut self) {
+        if !self.is_valid() {
+            self.reset();
+        }
+        self.abnormal_streak = 0;
+        self.seal();
+    }
+
+    /// The rescue takes over ([RescuePolicy::rescue_due]): both runs start over, so the firmware after the rescue
+    /// gets as many tries again.
+    pub fn start_over(&mut self) {
+        if !self.is_valid() {
+            self.reset();
+        }
+        self.abnormal_streak = 0;
+        self.watchdog_streak = 0;
+        self.seal();
     }
 
     /// Store a crash, unless one was already captured since the last boot (the first one is the cause; a fault in
@@ -359,6 +444,8 @@ impl Record {
             cause: Cause::from_u32(self.last_cause).unwrap_or(Cause::Undetermined),
             boot_count: self.boot_count,
             crash,
+            abnormal_streak: self.abnormal_streak,
+            watchdog_streak: self.watchdog_streak,
         }
     }
 }
@@ -439,6 +526,10 @@ pub struct View<'a> {
     pub boot_count: u32,
     /// The stored crash, kept until cleared; it caused the last reset when `cause` is its cause.
     pub crash: Option<Crash<'a>>,
+    /// Abnormal resets ([Cause::abnormal]) in a row since the last healthy mark, the last reset included.
+    pub abnormal_streak: u32,
+    /// Watchdog resets in a row, the last reset included.
+    pub watchdog_streak: u32,
 }
 
 /// A crash saved by a fault or panic handler.

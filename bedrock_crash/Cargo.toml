@@ -11,10 +11,11 @@ license = "MIT OR Apache-2.0"
 
 [features]
 # The record in `.uninit` RAM, fault / panic capture and reset (Cortex-M firmware). Off: record logic only (host tests)
-cortex-m = ["dep:cortex-m", "dep:cortex-m-rt"]
+cortex-m = ["dep:cortex-m", "dep:cortex-m-rt", "dep:critical-section"]
 defmt = ["dep:defmt"]
 
 [dependencies]
 cortex-m = { version = "0.7", optional = true }
 cortex-m-rt = { version = "0.7", optional = true }
+critical-section = { workspace = true, optional = true }
 defmt = { version = "1.0", optional = true }
