@@ -24,10 +24,11 @@
 //! ```
 
 use crate::Reboot;
+use crate::tbyb::TrialState;
 use ww_api::prelude::MaxLen;
 use ww_dfu::{
     BootState, BootTarget, Error, GeometryId, LastResult, NodeInfo, Offers, Outcome, Profile, Role,
-    Seal, SecurityCounter,
+    Seal, SecurityCounter, SlotSwitch,
 };
 
 /// `BootControl::boot_state`: the running image is the only one, always confirmed.
@@ -89,6 +90,46 @@ pub fn node(product: &str, fell_back: bool) -> NodeInfo<'_> {
     }
 }
 
+/// `BootControl::boot_state` of an RP2350 image in an A/B pair with try before you buy (ROB-20): `Trial` until it
+/// buys, `Confirmed` otherwise.
+pub const fn ab_boot_state(trial: TrialState) -> BootState {
+    match trial {
+        TrialState::Pending => BootState::Trial,
+        TrialState::None | TrialState::Bought => BootState::Confirmed,
+    }
+}
+
+/// `BootControl::confirm` from the runtime's `buy_if_on_trial`: a ROM error, which leaves the image on trial,
+/// answers `WrongState(Trial)`.
+pub fn ab_confirm<E>(bought: Result<bool, E>) -> Result<(), Error> {
+    match bought {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Error::WrongState(BootState::Trial)),
+    }
+}
+
+/// `BootControl::revert` on an A/B pair: on trial, a normal reboot (`Reboot::App`, [Some]) gives the image up, as
+/// the ROM boots the image that is not on trial; otherwise `WrongState` and no reboot.
+pub const fn ab_revert(trial: TrialState) -> (Result<(), Error>, Option<Reboot>) {
+    match trial {
+        TrialState::Pending => (Ok(()), Some(Reboot::App)),
+        TrialState::None | TrialState::Bought => {
+            (Err(Error::WrongState(ab_boot_state(trial))), None)
+        }
+    }
+}
+
+/// `UpdateNode::node` of an RP2350 image in an A/B pair: [node] with `Profile::AB(Remap)` (the ROM maps the chosen
+/// partition at the start of flash) and the trial's boot state. The ROM stays the updater (`BootTarget::Updater` is
+/// BOOTSEL, PICOBOOT writes the other partition).
+pub fn ab_node(product: &str, fell_back: bool, trial: TrialState) -> NodeInfo<'_> {
+    NodeInfo {
+        profile: Profile::AB(SlotSwitch::Remap),
+        boot_state: ab_boot_state(trial),
+        ..node(product, fell_back)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +162,30 @@ mod tests {
             node(&long, false).product.len(),
             ww_dfu::MAX_PRODUCT_LEN - 1
         );
+    }
+
+    #[test]
+    fn ab_with_try_before_you_buy() {
+        assert_eq!(ab_boot_state(TrialState::Pending), BootState::Trial);
+        assert_eq!(ab_boot_state(TrialState::None), BootState::Confirmed);
+        assert_eq!(ab_boot_state(TrialState::Bought), BootState::Confirmed);
+        assert!(ab_confirm::<i32>(Ok(true)).is_ok());
+        assert!(ab_confirm::<i32>(Ok(false)).is_ok());
+        assert!(matches!(
+            ab_confirm(Err(-4)),
+            Err(Error::WrongState(BootState::Trial))
+        ));
+        assert!(matches!(
+            ab_revert(TrialState::Pending),
+            (Ok(()), Some(Reboot::App))
+        ));
+        assert!(matches!(
+            ab_revert(TrialState::Bought),
+            (Err(Error::WrongState(BootState::Confirmed)), None)
+        ));
+        let n = ab_node("truekeys", false, TrialState::Pending);
+        assert_eq!(n.profile, Profile::AB(SlotSwitch::Remap));
+        assert_eq!(n.boot_state, BootState::Trial);
+        assert_eq!(*n.product, "truekeys");
     }
 }

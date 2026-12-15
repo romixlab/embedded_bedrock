@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 - `bedrock_watchdog`: hardware watchdog fed only while every work loop beats its heartbeat; RP2350 driver (ROB-17).
 - `bedrock_rom_boot` feature `rp235x`: RP2350 BOOTSEL reboots and the boot-loop rescue, following errata E19 and E30 (ROB-18).
 - `bedrock_rom_boot` feature `rp235x`: reads matrix keys with plain GPIO before the clocks, and reboots into BOOTSEL when one is held (ROB-19).
+- `bedrock_rom_boot`: RP2350 A/B partition table and try before you buy: the trial state, the buy and its deadline, reads outside the partition (ROB-20).
 
 ### Changed
 

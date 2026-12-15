@@ -311,10 +311,12 @@ dependencies = [
  "bedrock_crash",
  "bedrock_watchdog",
  "cortex-m",
+ "critical-section",
  "defmt",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "embedded-storage",
  "ww_api",
  "ww_dfu",
 ]

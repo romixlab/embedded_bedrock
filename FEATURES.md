@@ -717,6 +717,13 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   `bootsel_if_key_held` reboots into BOOTSEL when one is held. RP2350-E9 (A2 pad leakage) does not apply: "The pad
   pull-up still works". Host tests cover the pad values and the decision; on truekeys (RP2350 A2) an image that reads
   space inverted reached BOOTSEL over USB with no probe, and the good image reads both of its keys free.
+- 🧪 **ROB-20 RP2350 A/B partitions with try before you buy**: `bedrock_rom_boot::tbyb` encodes an A/B partition
+  table for slot 0 (`AbLayout::table`, singleton, B linked to A, unpartitioned space open and accepting ABSOLUTE UF2s
+  per RP2350-E10), decodes the ROM's BOOT_INFO and gives the trial deadline (`trial_go_on`, 15 s, under the ROM's
+  16.7 s). Feature `rp235x`: `boot_info()`, `trial()`, `buy_if_on_trial()` (the ROM's `explicit_buy` from RAM with a
+  static 4 KiB scratch, then the cache flush and the XIP setup from boot RAM), and `UntranslatedReads`, a NOR flash
+  reading through 0x1C00_0000 so stores outside the partition read right. `dfu::ab_*` answer `BootControl` as
+  `Profile::AB(Remap)`. Host tests cover the table words, BOOT_INFO and the deadline; not yet run on a board.
 - ✅ **ROB-12 flip-link was never used**: the template's `build.rs` printed `cargo:rustc-linker=flip-link`, which is
   not a build-script directive (Cargo ignored it), so generated firmware linked with plain rust-lld and `.data` /
   `.bss` sat at the start of RAM. Fixed 15 Oct 2026: `linker = "flip-link"` under `[target.<triple>]` in

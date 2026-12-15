@@ -24,7 +24,16 @@ use crate::rp::{
     ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, key_held_after, key_settle_cycles,
     pad_for_column, pad_for_row, rom_code,
 };
+use crate::tbyb::{
+    BUY_WITHIN, BootInfo, SECTOR, SYS_INFO_BOOT_INFO, TrialState, XIP_UNTRANSLATED_BASE,
+    trial_go_on,
+};
+use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicU8, Ordering};
 use cortex_m::peripheral::SCB;
+use embedded_storage::nor_flash::{
+    ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
+};
 
 /// WATCHDOG.SCRATCH0, the first of the eight scratch registers (datasheet 12.9.7).
 const WATCHDOG_SCRATCH0: usize = 0x400d_800c;
@@ -215,5 +224,222 @@ fn read_key(key: MatrixKey) -> bool {
 pub fn bootsel_if_key_held(key: MatrixKey) {
     if key_held(key) {
         reboot_into_bootsel(Bootsel::default());
+    }
+}
+
+// --- A/B partitions with try before you buy (ROB-20) ---
+
+type RomGetSysInfo = unsafe extern "C" fn(out: *mut u32, out_words: u32, flags: u32) -> i32;
+type RomExplicitBuy = unsafe extern "C" fn(buffer: *mut u8, buffer_size: u32) -> i32;
+type RomFlushCache = unsafe extern "C" fn();
+
+/// Boot RAM (datasheet 2.2): holds "a copy of the flash XIP setup function (formerly known as boot2) to quickly
+/// re-initialise flash XIP modes following serial programming operations", at its start.
+const BOOTRAM_BASE: usize = 0x400e_0000;
+/// Words of the XIP setup function copied out of boot RAM, as embassy-rp copies them before its flash writes.
+const XIP_SETUP_WORDS: usize = 64;
+/// Words of [BUY_SCRATCH]: "you should pass a word aligned buffer of at least 4 kB" (datasheet 5.4.8.4).
+const BUY_SCRATCH_WORDS: usize = SECTOR as usize / 4;
+const _: () = assert!(XIP_SETUP_WORDS <= BUY_SCRATCH_WORDS);
+
+/// The scratch of [buy]: a static, never on the stack. Used only inside [buy]'s critical section, once a boot.
+struct BuyScratch(UnsafeCell<[u32; BUY_SCRATCH_WORDS]>);
+// SAFETY: only [buy] touches it, inside one critical section
+unsafe impl Sync for BuyScratch {}
+static BUY_SCRATCH: BuyScratch = BuyScratch(UnsafeCell::new([0; BUY_SCRATCH_WORDS]));
+
+/// [buy]'s error when the ROM lacks `explicit_buy` or `flash_flush_cache`; other errors are the ROM's negative codes.
+pub const BUY_NO_ROM_FUNCTION: i32 = i32::MIN;
+
+/// The ROM's record of this boot, `get_sys_info` BOOT_INFO (datasheet 5.4.8.17); `None` when the ROM lacks the
+/// function or leaves BOOT_INFO out.
+pub fn boot_info() -> Option<BootInfo> {
+    let function = rom_function(*b"GS")?;
+    // SAFETY: the ROM's `get_sys_info`, with the C ABI the datasheet gives
+    let get_sys_info: RomGetSysInfo =
+        unsafe { core::mem::transmute::<usize, RomGetSysInfo>(function) };
+    let mut words = [0u32; 5];
+    // SAFETY: the buffer holds the 5 words asked for
+    let filled =
+        unsafe { get_sys_info(words.as_mut_ptr(), words.len() as u32, SYS_INFO_BOOT_INFO) };
+    (filled >= words.len() as i32 && words[0] & SYS_INFO_BOOT_INFO != 0)
+        .then(|| BootInfo::from_words([words[1], words[2], words[3], words[4]]))
+}
+
+/// Buys the running image of a try-before-you-buy boot (datasheet 5.4.8.4 `explicit_buy`): the ROM erases the first
+/// sector of the other partition and clears this image's TBYB flag, so it boots from now on. Call it once a trial
+/// image has checked what matters ([buy_if_on_trial] does it at most once a boot).
+///
+/// Flash is out of reach while the ROM rewrites it: the call runs from RAM in a critical section, and core 1 must
+/// not run from flash then, nor DMA read it. Afterwards the flash cache is flushed and the XIP setup function the
+/// ROM keeps in boot RAM runs again, from SRAM, as after embassy-rp's flash writes.
+pub fn buy() -> Result<(), i32> {
+    let (Some(buy), Some(flush)) = (rom_function(*b"EB"), rom_function(*b"FC")) else {
+        return Err(BUY_NO_ROM_FUNCTION);
+    };
+    // SAFETY: the ROM's functions with their C ABI; the scratch is ours alone inside the critical section
+    let code =
+        critical_section::with(|_| unsafe { buy_in_ram(buy, flush, BUY_SCRATCH.0.get().cast()) });
+    if code >= 0 { Ok(()) } else { Err(code) }
+}
+
+/// [buy] from RAM: nothing here fetches from flash between the ROM's flash writes and the XIP setup.
+///
+/// # Safety
+///
+/// `buy` and `flush` are the ROM's `explicit_buy` and `flash_flush_cache`; `scratch` is [BUY_SCRATCH_WORDS] words
+/// nothing else uses; interrupts are off.
+#[inline(never)]
+#[unsafe(link_section = ".data.ram_func")]
+unsafe fn buy_in_ram(buy: usize, flush: usize, scratch: *mut u32) -> i32 {
+    // SAFETY: as the caller promises
+    unsafe {
+        let buy = core::mem::transmute::<usize, RomExplicitBuy>(buy);
+        let flush = core::mem::transmute::<usize, RomFlushCache>(flush);
+        let code = buy(scratch.cast(), SECTOR);
+        flush();
+        // the XIP setup function, copied into the scratch the buy is done with, run from there (Thumb)
+        let setup = BOOTRAM_BASE as *const u32;
+        let mut i = 0;
+        while i < XIP_SETUP_WORDS {
+            scratch.add(i).write_volatile(setup.add(i).read_volatile());
+            i += 1;
+        }
+        core::arch::asm!("dsb", "isb");
+        let setup = core::mem::transmute::<usize, RomFlushCache>(scratch as usize | 1);
+        setup();
+        code
+    }
+}
+
+/// [TrialState] values in [TRIAL].
+const TRIAL_UNKNOWN: u8 = 0;
+const TRIAL_NONE: u8 = 1;
+const TRIAL_PENDING: u8 = 2;
+const TRIAL_BOUGHT: u8 = 3;
+static TRIAL: AtomicU8 = AtomicU8::new(TRIAL_UNKNOWN);
+
+/// This boot's [TrialState]; the ROM's record is read on the first call.
+pub fn trial() -> TrialState {
+    let mut state = TRIAL.load(Ordering::Relaxed);
+    if state == TRIAL_UNKNOWN {
+        let pending = boot_info().is_some_and(BootInfo::buy_pending);
+        state = if pending { TRIAL_PENDING } else { TRIAL_NONE };
+        // a buy in between wins
+        state = match TRIAL.compare_exchange(
+            TRIAL_UNKNOWN,
+            state,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => state,
+            Err(found) => found,
+        };
+    }
+    match state {
+        TRIAL_PENDING => TrialState::Pending,
+        TRIAL_BOUGHT => TrialState::Bought,
+        _ => TrialState::None,
+    }
+}
+
+/// [buy] when this boot is a trial not bought yet: `Ok(true)` bought now, `Ok(false)` nothing to buy.
+pub fn buy_if_on_trial() -> Result<bool, i32> {
+    if trial() != TrialState::Pending {
+        return Ok(false);
+    }
+    buy()?;
+    TRIAL.store(TRIAL_BOUGHT, Ordering::Relaxed);
+    Ok(true)
+}
+
+/// The feeder's `go_on` for this boot's trial ([trial_go_on] with [BUY_WITHIN]): false once a pending trial has run
+/// `since_boot` that long without buying.
+pub fn trial_go_on_at(since_boot: core::time::Duration) -> bool {
+    let state = trial();
+    trial_go_on(
+        state != TrialState::None,
+        state == TrialState::Bought,
+        since_boot,
+        BUY_WITHIN,
+    )
+}
+
+/// Reads flash storage at `offset` through the untranslated, uncached XIP window: flash outside the booted
+/// partition, which the partition's mapping at 0x1000_0000 does not reach. The caller keeps `offset..offset +
+/// bytes.len()` inside the flash.
+pub fn read_untranslated(offset: u32, bytes: &mut [u8]) {
+    let from = (XIP_UNTRANSLATED_BASE + offset as usize) as *const u8;
+    // SAFETY: the untranslated window maps the whole flash device, readable from the Secure state
+    // (ACCESSCTRL NO_UNTRANSLATED_SEC is clear after reset)
+    unsafe { core::ptr::copy_nonoverlapping(from, bytes.as_mut_ptr(), bytes.len()) };
+}
+
+/// A NOR flash whose reads go through the untranslated window ([read_untranslated]) and whose erases and writes go
+/// to `F`, which takes flash storage offsets (embassy-rp's `Flash` does): a store outside the partition reads right
+/// when the image runs from a partition, and the same without a partition table.
+pub struct UntranslatedReads<F> {
+    flash: F,
+}
+
+impl<F> UntranslatedReads<F> {
+    /// Reads of `flash` through the untranslated window.
+    pub const fn new(flash: F) -> Self {
+        Self { flash }
+    }
+}
+
+/// [UntranslatedReads]'s error: a read past the flash, or the inner flash's error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum UntranslatedError<E> {
+    /// The read reaches past the flash's capacity
+    OutOfBounds,
+    /// The inner flash failed
+    Flash(E),
+}
+
+impl<E: NorFlashError> NorFlashError for UntranslatedError<E> {
+    fn kind(&self) -> NorFlashErrorKind {
+        match self {
+            Self::OutOfBounds => NorFlashErrorKind::OutOfBounds,
+            Self::Flash(e) => e.kind(),
+        }
+    }
+}
+
+impl<F: ErrorType> ErrorType for UntranslatedReads<F> {
+    type Error = UntranslatedError<F::Error>;
+}
+
+impl<F: NorFlash> ReadNorFlash for UntranslatedReads<F> {
+    const READ_SIZE: usize = 1;
+
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
+        let end = offset as usize + bytes.len();
+        if end > self.flash.capacity() {
+            return Err(UntranslatedError::OutOfBounds);
+        }
+        read_untranslated(offset, bytes);
+        Ok(())
+    }
+
+    fn capacity(&self) -> usize {
+        self.flash.capacity()
+    }
+}
+
+impl<F: NorFlash> NorFlash for UntranslatedReads<F> {
+    const WRITE_SIZE: usize = F::WRITE_SIZE;
+    const ERASE_SIZE: usize = F::ERASE_SIZE;
+
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
+        self.flash.erase(from, to).map_err(UntranslatedError::Flash)
+    }
+
+    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.flash
+            .write(offset, bytes)
+            .map_err(UntranslatedError::Flash)
     }
 }
