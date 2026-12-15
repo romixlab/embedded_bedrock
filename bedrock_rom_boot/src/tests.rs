@@ -214,14 +214,32 @@ mod rp {
     #[test]
     fn bootsel_p0_flags() {
         assert_eq!(Bootsel::default().p0(), 0, "both interfaces");
+        // p1 carries the reason: p0 never sets GPIO_PIN_SPECIFIED (0x20), so the ROM ignores it as a GPIO
+        assert_eq!(Bootsel::default().p1(), 0xb007_5e01);
+        for reason in [
+            BootselReason::Asked,
+            BootselReason::Rescue,
+            BootselReason::Key,
+        ] {
+            let b = Bootsel {
+                reason,
+                no_mass_storage: true,
+                no_picoboot: true,
+            };
+            assert_eq!(b.p0() & 0x30, 0);
+            assert_eq!(BootselReason::from_p1(b.p1()), Some(reason));
+        }
+        assert_eq!(BootselReason::from_p1(25), None);
         let msd_off = Bootsel {
             no_mass_storage: true,
             no_picoboot: false,
+            ..Bootsel::default()
         };
         assert_eq!(msd_off.p0(), 0x01);
         let picoboot_off = Bootsel {
             no_mass_storage: false,
             no_picoboot: true,
+            ..Bootsel::default()
         };
         assert_eq!(picoboot_off.p0(), 0x02);
     }

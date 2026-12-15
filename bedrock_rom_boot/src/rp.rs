@@ -40,7 +40,7 @@ pub const RT_FLAG_FUNC_ARM_SEC: u32 = 0x0004;
 /// The magic at ROM address 0x10, 'M', 'u', 0x02: the fixed table addresses are valid (datasheet 5.4.1).
 pub const ROM_MAGIC: [u8; 3] = [b'M', b'u', 0x02];
 
-/// What the ROM's USB boot offers in BOOTSEL.
+/// What the ROM's USB boot offers in BOOTSEL, and why the firmware goes there.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Bootsel {
@@ -48,12 +48,48 @@ pub struct Bootsel {
     pub no_mass_storage: bool,
     /// No PICOBOOT (`ww dfu rp flash`, picotool).
     pub no_picoboot: bool,
+    /// Why, for a host to read ([BootselReason])
+    pub reason: BootselReason,
 }
 
 impl Bootsel {
     /// The BOOTSEL `p0` flags (datasheet 5.4.8.24): bit 0 disables mass storage, bit 1 PICOBOOT; no activity GPIO.
     pub const fn p0(self) -> u32 {
         (self.no_mass_storage as u32) | (self.no_picoboot as u32) << 1
+    }
+
+    /// The BOOTSEL `p1`: the activity GPIO, "enabled by flag in p0", which [p0](Self::p0) never sets; it carries
+    /// [reason](Self::reason) instead.
+    pub const fn p1(self) -> u32 {
+        self.reason as u32
+    }
+}
+
+/// Why firmware rebooted into BOOTSEL, in the reboot's `p1`. The ROM keeps the last reboot's parameters in
+/// `get_sys_info` BOOT_INFO (words 2 and 3, datasheet 5.4.8.17), which a host reads over PICOBOOT `GET_INFO`, so
+/// `ww dfu rp flash` can say why a board it expected back in its firmware sits in BOOTSEL.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[repr(u32)]
+pub enum BootselReason {
+    /// A host or the firmware asked for it (`device.boot.reboot(Updater)`, `Reboot::Rom`)
+    #[default]
+    Asked = 0xb007_5e01,
+    /// The rescue after a run of crashes, faults or watchdog resets (`rescue`)
+    Rescue = 0xb007_5e02,
+    /// A key held at reset (`bootsel_if_key_held`)
+    Key = 0xb007_5e03,
+}
+
+impl BootselReason {
+    /// The reason in a BOOTSEL reboot's `p1`, `None` for any other value (an activity GPIO, another firmware).
+    pub const fn from_p1(p1: u32) -> Option<Self> {
+        match p1 {
+            0xb007_5e01 => Some(Self::Asked),
+            0xb007_5e02 => Some(Self::Rescue),
+            0xb007_5e03 => Some(Self::Key),
+            _ => None,
+        }
     }
 }
 

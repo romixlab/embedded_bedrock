@@ -20,9 +20,9 @@
 
 use crate::Reboot;
 use crate::rp::{
-    Bootsel, KEY_READS, MatrixKey, REBOOT_DELAY, REBOOT_NO_RETURN_ON_SUCCESS, REBOOT_TYPE_BOOTSEL,
-    ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, key_held_after, key_settle_cycles,
-    pad_for_column, pad_for_row, rom_code,
+    Bootsel, BootselReason, KEY_READS, MatrixKey, REBOOT_DELAY, REBOOT_NO_RETURN_ON_SUCCESS,
+    REBOOT_TYPE_BOOTSEL, ROM_MAGIC, RT_FLAG_FUNC_ARM_SEC, frce_off_for_reboot, key_held_after,
+    key_settle_cycles, pad_for_column, pad_for_row, rom_code,
 };
 use crate::tbyb::{
     BUY_WITHIN, BootInfo, SECTOR, SYS_INFO_BOOT_INFO, TrialState, XIP_UNTRANSLATED_BASE,
@@ -120,7 +120,7 @@ pub fn reboot_into_bootsel(bootsel: Bootsel) -> ! {
     rom_reboot(
         REBOOT_TYPE_BOOTSEL | REBOOT_NO_RETURN_ON_SUCCESS,
         bootsel.p0(),
-        0,
+        bootsel.p1(),
     );
     SCB::sys_reset()
 }
@@ -138,7 +138,10 @@ pub fn reboot(into: Reboot) -> ! {
 /// the runs start over, then BOOTSEL, before the clocks and USB. Works from the reset state.
 pub fn rescue() -> ! {
     bedrock_crash::start_over();
-    reboot_into_bootsel(Bootsel::default())
+    reboot_into_bootsel(Bootsel {
+        reason: BootselReason::Rescue,
+        ..Bootsel::default()
+    })
 }
 
 /// This boot is healthy: the run of abnormal resets ends ([bedrock_crash::mark_healthy]).
@@ -223,7 +226,10 @@ fn read_key(key: MatrixKey) -> bool {
 /// clocks and USB, so a firmware that fails anywhere later still gets to BOOTSEL.
 pub fn bootsel_if_key_held(key: MatrixKey) {
     if key_held(key) {
-        reboot_into_bootsel(Bootsel::default());
+        reboot_into_bootsel(Bootsel {
+            reason: BootselReason::Key,
+            ..Bootsel::default()
+        });
     }
 }
 

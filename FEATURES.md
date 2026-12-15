@@ -711,6 +711,8 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   (a delay of at least 1 ms). It writes `Updated` into the watchdog scratch first, re-exports `bedrock_watchdog` and
   shares the embassy reboot task and healthy watch with the STM32 families. Tested on truekeys (RP2350 A2):
   `device.boot.reboot` into BOOTSEL and back with `ww dfu rp flash` reads `Updated`; the rescue enters BOOTSEL.
+  Every BOOTSEL reboot carries its `BootselReason` (asked, rescue, key) in the reboot's unused `p1`, which the ROM
+  keeps in BOOT_INFO for a host to read over PICOBOOT (not yet run on a board).
 - 🧪 **ROB-19 RP2350 early key read**: `bedrock_rom_boot` feature `rp235x`: `keys_held([MatrixKey; N])` reads keys of
   a diode matrix with plain GPIO first thing after reset, before the clocks: the GPIO banks out of reset, then per key
   its row driven low and its column read 16 times 100 us apart through the pad's pull-up, both pins left as found.
