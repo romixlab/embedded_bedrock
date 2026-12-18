@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Changed
+
+- Crates build against wire_weaver 0.9.1 and ww_stdlib 0.10 (`ww_dfu`, `ww_can_bus` 0.2); firmware moves its pins with them.
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

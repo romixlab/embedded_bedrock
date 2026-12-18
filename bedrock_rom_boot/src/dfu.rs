@@ -59,7 +59,9 @@ pub const fn reboot_target(into: BootTarget) -> Reboot {
 /// `ww_dfu::MAX_PRODUCT_LEN` bytes at a character boundary; `fell_back` (the runtime's `fell_back`) makes the last
 /// result `Recovery`: the ROM took over after a boot loop. Requested updates are not tracked.
 pub fn node(product: &str, fell_back: bool) -> NodeInfo<'_> {
-    let mut len = product.len().min(ww_dfu::MAX_PRODUCT_LEN);
+    let mut len = product
+        .len()
+        .min(usize::from(ww_dfu::MAX_PRODUCT_LEN.get()));
     while !product.is_char_boundary(len) {
         len -= 1;
     }
@@ -156,11 +158,11 @@ mod tests {
         // too long: cut at a character boundary within the limit
         let long = "ä".repeat(20);
         let n = node(&long, false);
-        assert_eq!(n.product.len(), ww_dfu::MAX_PRODUCT_LEN);
+        assert_eq!(n.product.len(), usize::from(ww_dfu::MAX_PRODUCT_LEN.get()));
         let long = format!("a{}", "ä".repeat(20));
         assert_eq!(
             node(&long, false).product.len(),
-            ww_dfu::MAX_PRODUCT_LEN - 1
+            usize::from(ww_dfu::MAX_PRODUCT_LEN.get()) - 1
         );
     }
 
