@@ -59,7 +59,9 @@ pub const fn reboot_target(into: BootTarget) -> Reboot {
 /// `ww_dfu::MAX_PRODUCT_LEN` bytes at a character boundary; `fell_back` (the runtime's `fell_back`) makes the last
 /// result `Recovery`: the ROM took over after a boot loop. Requested updates are not tracked.
 pub fn node(product: &str, fell_back: bool) -> NodeInfo<'_> {
-    let mut len = product.len().min(usize::from(ww_dfu::MAX_PRODUCT_LEN.get()));
+    let mut len = product
+        .len()
+        .min(usize::from(ww_dfu::MAX_PRODUCT_LEN.get()));
     while !product.is_char_boundary(len) {
         len -= 1;
     }
