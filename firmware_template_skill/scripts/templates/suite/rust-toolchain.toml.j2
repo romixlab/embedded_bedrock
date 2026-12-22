@@ -1,0 +1,7 @@
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]
+{% if t.arch != "xtensa" %}
+# the firmware target `just lint` builds for
+targets = ["{{ t.rust_target }}"]
+{% endif %}

@@ -10,6 +10,12 @@ or options; purely internal refactors only need a line under the next version.
 
 ## [Unreleased]
 
+- Generated CI has the standard shape: `just lint` and `just test`, on `next` too, with pinned actions and tools; a root `rust-toolchain.toml` names the toolchain.
+
+  Upgrade notes (`--host`): take `.github/workflows/` and the root `rust-toolchain.toml`; the branch list names the default branch and `next`.
+
+- `just setup` installs probe-rs on Windows from PowerShell 7 too. Upgrade notes: take the two lines after `parse_args` from `scripts/setup.py`.
+
 ## [0.6.0] - 2026-12-13
 
 - With `--settings`, `--wire-weaver` and `--ww-transport usb`, the USB interface string carries the label from the settings store (`ww:<crate>@<ver> h=<hash> l=<label>`), so `ww list` shows it without opening the device (TPL-84). `src/ww.rs` builds it at boot with `wire_weaver::api_id::with_label`, for both `--usb-stack` values. Without `--settings` or over RTT the output is unchanged.

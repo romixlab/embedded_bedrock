@@ -2146,6 +2146,7 @@ def suite_files(t: Target, o: Opts, ctx: dict) -> dict[str, str | bytes]:
         "CHANGELOG.md": render("suite/CHANGELOG.md.j2", **ctx),
         "LICENSE": render("suite/LICENSE.j2", **ctx),
         "scripts/rename.py": render("suite/scripts/rename.py.j2", **ctx),
+        "rust-toolchain.toml": render("suite/rust-toolchain.toml.j2", **ctx),
         ".github/workflows/ci.yml": render("suite/.github/workflows/ci.yml.j2", **ctx),
         ".github/workflows/setup.yml": render("suite/.github/workflows/setup.yml.j2", **ctx),
         "docs/logo/logo.typ": render("suite/docs/logo/logo.typ.j2", **ctx),
