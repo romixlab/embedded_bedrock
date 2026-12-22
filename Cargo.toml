@@ -65,9 +65,6 @@ critical-section = { version = "1.2", default-features = false }
 defmt = { version = "1.0", default-features = false }
 embassy-futures = { version = "0.1.2", default-features = false }
 embedded-storage-async = { version = "0.4.1", default-features = false }
-# The board description board.toml: its schema and loader are spirit_level's sl_board_model (by git on its default
-# branch until it is on crates.io); `bedrock-board gen` (BOARD-4) reads board.toml through it, so the one schema has one loader
-sl_board_model = { git = "https://github.com/romixlab/spirit_level", default-features = false }
 # exact_units by git, no rev: Cargo.lock pins the commit, the same one wire_weaver resolves, so the tree has one exact_units
 exact_units = { version = "0.1.0", git = "https://github.com/romixlab/exact_units", default-features = false }
 

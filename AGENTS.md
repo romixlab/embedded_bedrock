@@ -111,7 +111,7 @@ so a missing entry means work nobody sees.
   format: change it with `header.rs`). Tests run on ww_settings' `FakeFlash` with a cut at every word
   (`tests/it/power_cut.rs`; `--release` is the full run). Firmware takes it by path, like `bedrock_led`.
 - The board description `board.toml` (FEATURES.md area `BOARD`, `book/board-description.md`) is spirit_level's:
-  `sl_board_model` is its schema and one loader (here by git, `[workspace.dependencies]`), the `brd-*` lints of
+  `sl_board_model` is its schema and one loader, the `brd-*` lints of
   `spl check` its checks. `bedrock-board gen` (BOARD-4) will read it through that crate.
 - `bedrock_board/`, `bedrock_board_cli/` — board infographics (`boardmap`: top and bottom views, power tree, pin
   table) from a `.kicad_pcb` and a TOML description, for the templates' `docs/board/`; FEATURES.md area `MAP`,

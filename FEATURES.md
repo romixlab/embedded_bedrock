@@ -1325,7 +1325,7 @@ hardware rules it relies on (RM0444, ES0548, USB 2.0, each quoted) live in our i
 
 - **BOARD-2 `bedrock-board check`**: moved to spirit_level as TIER-5 `board-lints` (`brd-1` to `brd-7`, run by
   `spl check`); the command and the model's checks are removed. The model itself followed: `bedrock_board_model`
-  is spirit_level's `sl_board_model`, taken here by git (BOARD-1 stays the schema's record).
+  is spirit_level's `sl_board_model` (BOARD-1 stays the schema's record).
 - **MAP-14 Two MCU pins on one net in the pin table** (B200A's GP26 / GP34, GP30 / GP39): superseded by MAP-11,
   which fixed the same for the B135B; `pins.rs` test `two_rp_pins_on_one_net_get_a_row_each` covers the RP case.
 - **BLD-7 Git hook** that replaces path dependencies with git links before pushing: superseded by BLD-8 (git
