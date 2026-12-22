@@ -521,3 +521,46 @@ fn a_locked_line_beats_any_steerer() {
         Ok(Steered::OtherSteerer)
     );
 }
+
+#[test]
+fn the_bus_goes_before_the_host_and_after_a_line() {
+    let mut c = SharedClock::default();
+    c.steer(0, point(0, UTC, 0), Source::Host).unwrap();
+    // the bus takes over from the host at once
+    let bus = point(10, UTC + 10, 0);
+    assert!(matches!(
+        c.steer(10, bus, Source::Bus),
+        Ok(Steered::Slewing(0))
+    ));
+    assert_eq!(c.source(), Some(Source::Bus));
+    assert_eq!(
+        c.steer(20, point(20, UTC + 900, 0), Source::Host),
+        Ok(Steered::Ignored(Some(Source::Bus)))
+    );
+    let line = Source::Line(Line::Pps);
+    c.steer(30, point(30, UTC + 30, 0), line).unwrap();
+    assert_eq!(
+        c.steer(40, point(40, UTC + 900, 0), Source::Bus),
+        Ok(Steered::Ignored(Some(line)))
+    );
+}
+
+#[test]
+fn shared_at_looks_back_along_the_line() {
+    let mut c = SharedClock::default();
+    assert_eq!(c.shared_at(0), None);
+    // 100 ppm fast, 4 ms still to slew at 5 %
+    c.steer(0, point(0, UTC, 100_000), Source::Host).unwrap();
+    c.steer(1, point(1, UTC + 4_001, 100_000), Source::Host)
+        .unwrap();
+    let ticks: Vec<_> = (0..8)
+        .map(|i| (10_000 + i * 1_000, c.shared(10_000 + i * 1_000).unwrap()))
+        .collect();
+    for (local, was) in ticks {
+        let back = c.shared_at(local).unwrap();
+        assert!(back.abs_diff(was) <= 1, "{local}: {back}, was {was}");
+    }
+    // ahead it ends the slew where `shared` does
+    let ahead = c.shared_at(500_000).unwrap();
+    assert!(ahead.abs_diff(c.shared(500_000).unwrap()) <= 1);
+}

@@ -47,6 +47,8 @@ split-debuginfo = "unpacked"
 # The API crate prelude: macros, markers, shrink_wrap and the common error, without the runtime
 ww_api = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_can_bus = { git = "https://github.com/vhrdtech/ww_stdlib", default-features = false }
+# the bus clock of bedrock_sync
+ww_chorus = { git = "https://github.com/vhrdtech/wire_weaver", default-features = false }
 ww_clock_sync = { git = "https://github.com/vhrdtech/wire_weaver" }
 ww_crc = { git = "https://github.com/vhrdtech/ww_base", default-features = false }
 ww_date_time = { git = "https://github.com/vhrdtech/ww_base", default-features = false }

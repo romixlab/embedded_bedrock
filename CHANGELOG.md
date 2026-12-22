@@ -9,6 +9,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Added
+
+- `bedrock_sync` feature `bus-time`: `BusSync` gives a `Sync` to wire_weaver's `Server::with_time`, for a CAN bus's shared time (DEV-21).
+- `SharedClock::shared_at`: shared time at a local time some ms ago. (DEV-21)
+
+### Changed
+
+- **Breaking:** `bedrock_sync::Source` has `Bus`, ranked after a line and before the host. (DEV-21)
+
 ### Changed
 
 - Crates build against wire_weaver 0.16 and ww_stdlib 0.17; firmware moves its pins with them (USBD-5).

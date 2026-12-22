@@ -260,7 +260,8 @@ impl ClockServer {
     /// `info().sync_formats` of a board without a sync line: none (host steering needs no format).
     pub const NO_LINE: &'static [SyncFormat] = &[];
 
-    /// `Clock::set_sources`: the list, best first, or `None` for the fixed ranking (a locked line before the host).
+    /// `Clock::set_sources`: the list, best first, or `None` for the fixed ranking (a locked line, the bus,
+    /// the host).
     /// `Unsupported` for a line format not in `supported` (the board's `info().sync_formats`), `InvalidArgument` for
     /// a source named twice, more than [Sources::MAX] of them, or one from a newer API.
     pub fn set_sources(
@@ -290,6 +291,7 @@ impl ClockServer {
             }
             list[len] = match s {
                 SyncSource::Host => Source::Host,
+                SyncSource::Bus => Source::Bus,
                 SyncSource::Line { format } if !supported.contains(&format) => {
                     return Err(CommonError::Unsupported);
                 }
@@ -332,6 +334,7 @@ pub fn sync_source(source: Source) -> SyncSource {
         Source::Line(Line::Pps) => SyncSource::Line {
             format: SyncFormat::Pps,
         },
+        Source::Bus => SyncSource::Bus,
         Source::Host => SyncSource::Host,
     }
 }

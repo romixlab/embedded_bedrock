@@ -1,10 +1,10 @@
 #![cfg_attr(not(test), no_std)]
 //! Shared clock for bedrock firmware (DEV-13): the device's free-running local clock, disciplined onto UTC by the
-//! steer points of its host (`ww_timebase::Clock::steer`, the host side is wire_weaver's `ww_clock_sync`) or by a
-//! sync line, so several boards breathe their LEDs in phase and can do something at the same shared time.
+//! steer points of its host (`ww_timebase::Clock::steer`, the host side is wire_weaver's `ww_clock_sync`), by its CAN
+//! bus's time master or by a sync line, so several boards breathe their LEDs in phase and can do something at the same shared time.
 //!
 //! - [SharedClock] is the clock: HAL-free, integer math, host-tested. It follows its best source (a locked sync
-//!   line before the host), slews to a new point instead of stepping, and coasts in holdover when the points stop.
+//!   line before the bus, the bus before the host), slews to a new point instead of stepping, and coasts in holdover when the points stop.
 //!   [State] says how far to trust it: `Acquiring` while it follows a source but is farther off than
 //!   [Config::lock_within_us] (slewing fast, 5 %), `Locked` once within (slewing at 1 %).
 //! - [Oscillator] is an optional backend for chips that can trim their own clock (a fractional PLL): the rate is
@@ -12,6 +12,7 @@
 //! - `Sync` (feature `embassy`) is a [SharedClock] in a `static` on embassy-time's `Instant`, with
 //!   `wait_until_shared` for scheduled actions.
 //! - `clock` (feature `ww-timebase`) is the bookkeeping behind a `ww_timebase::Clock` server.
+//! - `bus` (feature `bus-time`) makes a `Sync` the clock of a node that follows its bus's time or gives it.
 //! - `sof` (feature `sof`) measures the local clock against USB start-of-frame packets and turns host points
 //!   referenced to a frame into [Steer]s.
 //!
@@ -19,6 +20,8 @@
 //! 64-bit values but multiplies only in 32 bits, so the Cortex-M0+ (no 64-bit multiply, no divide) calls no
 //! 64-bit libcall there; steer points and long gaps take a cold path with 64-bit math, once a second at most.
 
+#[cfg(feature = "bus-time")]
+pub mod bus;
 #[cfg(feature = "ww-timebase")]
 pub mod clock;
 #[cfg(feature = "embassy")]
@@ -40,12 +43,15 @@ const RATE_MAX: i32 = 31_457;
 /// Fastest slew, in Q20: 6 %. [CHUNK] times it plus a carried fraction stays below 2^31.
 const SLEW_MAX: i32 = 62_914;
 
-/// Where the shared clock takes its time from. By default ([Sources] not set) a locked line before the host.
+/// Where the shared clock takes its time from. By default ([Sources] not set) a locked line before the bus,
+/// the bus before the host.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Source {
     /// A sync line this device is a slave on: µs between the boards on the line.
     Line(Line),
+    /// The time master of the device's bus: µs between the boards on it.
+    Bus,
     /// The host steering it over its API: tens of µs to the host, and the host's UTC is as good as its NTP.
     Host,
 }
@@ -78,7 +84,7 @@ pub enum SourcesError {
 }
 
 impl Sources {
-    /// Most sources in a list: every line format and the host.
+    /// Most sources in a list: every line format, the bus and the host.
     pub const MAX: usize = 4;
 
     pub fn new(sources: &[Source]) -> Result<Self, SourcesError> {
@@ -233,7 +239,7 @@ pub struct SharedClock {
     source: Option<Source>,
     /// The steerer followed (`Steer::steerer`) or last followed, 0 for points that name nobody.
     steerer: u64,
-    /// The explicit source list, `None`: a locked line before the host.
+    /// The explicit source list, `None`: a locked line, the bus, the host.
     sources: Option<Sources>,
     /// The followed source's error at its last point.
     error_us: u32,
@@ -284,6 +290,24 @@ impl SharedClock {
             self.advance_far(d);
         }
         Some(self.base_shared)
+    }
+
+    /// Shared time at local time `local_us`, which may be some ms before the last call's: when a frame started that is
+    /// read only now. Along the line as it is now, so a steer point or the end of a slew in between is not undone.
+    /// `None` before the first steer point.
+    pub fn shared_at(&self, local_us: u64) -> Option<u64> {
+        if !self.steered {
+            return None;
+        }
+        let d = local_us as i64 - self.base_local as i64;
+        let corr = (d.saturating_mul(self.rate as i64) + self.frac as i64) >> Q;
+        // the slew left ends at its end ahead; behind, it ran at the same pace while there is any left now
+        let slewed = d.saturating_mul(self.slew as i64) >> Q;
+        let slewed = match self.slew_left.signum() {
+            0 => 0,
+            sign => sign * slewed.min(self.slew_left.abs()),
+        };
+        Some((self.base_shared as i64 + d + corr + slewed) as u64)
     }
 
     /// Advances the line by `d` < [CHUNK] µs of local time: rate correction and slew, in 32-bit products.
@@ -442,7 +466,7 @@ impl SharedClock {
         self.generation = self.generation.wrapping_add(1);
     }
 
-    /// Replaces the fixed ranking (a locked line before the host) with an explicit list, best first; `None` goes
+    /// Replaces the fixed ranking (a locked line, the bus, the host) with an explicit list, best first; `None` goes
     /// back to the fixed ranking. A source the list leaves out is only noted from then on: if it is the one followed,
     /// the clock goes into holdover on it until an allowed source steers it (slewed, as any switch).
     pub fn set_sources(&mut self, sources: Option<Sources>) {
@@ -460,7 +484,8 @@ impl SharedClock {
             Some(list) => list.as_slice().iter().position(|s| *s == source),
             None => Some(match source {
                 Source::Line(_) => 0,
-                Source::Host => 1,
+                Source::Bus => 1,
+                Source::Host => 2,
             }),
         }
     }
