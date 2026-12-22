@@ -9,6 +9,7 @@ fn point(local_us: u64, shared_us: u64, rate_ppb: i32) -> Steer {
         rate_ppb,
         error_us: 100,
         steerer: 0,
+        carried: false,
     }
 }
 
@@ -546,21 +547,49 @@ fn the_bus_goes_before_the_host_and_after_a_line() {
 }
 
 #[test]
-fn shared_at_looks_back_along_the_line() {
+fn a_host_goes_before_a_bus_time_that_is_carried_on() {
+    let carried = |at| Steer {
+        carried: true,
+        ..point(at, UTC + at, 0)
+    };
     let mut c = SharedClock::default();
-    assert_eq!(c.shared_at(0), None);
-    // 100 ppm fast, 4 ms still to slew at 5 %
+    c.steer(0, point(0, UTC, 0), Source::Bus).unwrap();
+    // the master went, a node carries its time on: still the bus, and no switch
+    let generation = c.generation();
+    c.steer(10, carried(10), Source::Bus).unwrap();
+    assert_eq!(c.generation(), generation);
+    c.steer(20, point(20, UTC + 20, 0), Source::Host).unwrap();
+    assert_eq!(c.source(), Some(Source::Host));
+    assert_eq!(
+        c.steer(30, carried(30), Source::Bus),
+        Ok(Steered::Ignored(Some(Source::Host)))
+    );
+    // a master with a time of its own again
+    c.steer(40, point(40, UTC + 40, 0), Source::Bus).unwrap();
+    assert_eq!(c.source(), Some(Source::Bus));
+}
+
+#[test]
+fn line_at_is_what_the_clock_slews_to() {
+    let mut c = SharedClock::default();
+    assert_eq!((c.line_at(0), c.coasts_us(0)), (None, None));
+    // 100 ppm fast, 4 ms to slew at 5 %
     c.steer(0, point(0, UTC, 100_000), Source::Host).unwrap();
     c.steer(1, point(1, UTC + 4_001, 100_000), Source::Host)
         .unwrap();
-    let ticks: Vec<_> = (0..8)
-        .map(|i| (10_000 + i * 1_000, c.shared(10_000 + i * 1_000).unwrap()))
-        .collect();
-    for (local, was) in ticks {
-        let back = c.shared_at(local).unwrap();
-        assert!(back.abs_diff(was) <= 1, "{local}: {back}, was {was}");
+    let line = |at: u64| UTC + 4_000 + at + at / 10_000;
+    for at in [10_000, 20_000, 200_000] {
+        c.shared(at);
+        // also some ms ago
+        for back in [0, 5_000] {
+            let on_line = c.line_at(at - back).unwrap();
+            assert!(
+                on_line.abs_diff(line(at - back)) <= 1,
+                "{at} - {back}: {on_line}"
+            );
+        }
     }
-    // ahead it ends the slew where `shared` does
-    let ahead = c.shared_at(500_000).unwrap();
-    assert!(ahead.abs_diff(c.shared(500_000).unwrap()) <= 1);
+    assert_eq!(c.coasts_us(200_001), Some(200_000));
+    // slewed out: it shows its line
+    assert_eq!(c.shared(200_000), c.line_at(200_000));
 }

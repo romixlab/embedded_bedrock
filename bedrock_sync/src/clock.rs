@@ -188,6 +188,7 @@ impl ClockServer {
             rate_ppb: point.rate.get(),
             error_us: point.error.get(),
             steerer: point.steerer.as_ref().map_or(0, |s| s.id.0),
+            carried: false,
         };
         match clock.steer_with(now_us, steer, Source::Host, osc) {
             Ok(Steered::Ignored(source)) => Ok(source.map(sync_source)),
@@ -472,6 +473,7 @@ mod tests {
             rate_ppb: 0,
             error_us: 2,
             steerer: 0,
+            carried: false,
         };
         clock.steer(0, line, Source::Line(Line::IrigB)).unwrap();
         let point = SteerPoint {

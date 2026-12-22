@@ -60,6 +60,7 @@ fn run(board: &Board, secs: u64, ahead_us: Option<u64>) -> Run {
             rate_ppb,
             error_us: 100,
             steerer: 0,
+            carried: false,
         };
         clock
             .steer(board.local_us(0), earlier, Source::Host)
@@ -104,6 +105,7 @@ fn run(board: &Board, secs: u64, ahead_us: Option<u64>) -> Run {
                 rate_ppb: fit.rate_ppb,
                 error_us: fit.error().get(),
                 steerer: 0,
+                carried: false,
             };
             in_flight = Some((host + board.min_us + rng.below(board.jitter_us), point));
             first_point.get_or_insert(host);

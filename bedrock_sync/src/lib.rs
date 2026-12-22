@@ -44,7 +44,7 @@ const RATE_MAX: i32 = 31_457;
 const SLEW_MAX: i32 = 62_914;
 
 /// Where the shared clock takes its time from. By default ([Sources] not set) a locked line before the bus,
-/// the bus before the host.
+/// the bus before the host, the host before a bus time that is only [carried on](Steer::carried).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Source {
@@ -145,6 +145,9 @@ pub struct Steer {
     /// steerers, a sync line). Of the [Source::Host] points, the clock follows one steerer at a time, see
     /// [SharedClock::steer].
     pub steerer: u64,
+    /// Of a [Source::Bus] point: a node only carries the time on since the master went. In the fixed ranking the
+    /// host goes before it.
+    pub carried: bool,
 }
 
 /// What a steer point did, see [SharedClock::steer].
@@ -237,6 +240,8 @@ pub struct SharedClock {
     /// Local time of the last point followed (or noted from the followed source).
     last_point: u64,
     source: Option<Source>,
+    /// The last point followed was [Steer::carried].
+    carried: bool,
     /// The steerer followed (`Steer::steerer`) or last followed, 0 for points that name nobody.
     steerer: u64,
     /// The explicit source list, `None`: a locked line, the bus, the host.
@@ -266,6 +271,7 @@ impl SharedClock {
             steered: false,
             last_point: 0,
             source: None,
+            carried: false,
             steerer: 0,
             sources: None,
             error_us: 0,
@@ -292,22 +298,16 @@ impl SharedClock {
         Some(self.base_shared)
     }
 
-    /// Shared time at local time `local_us`, which may be some ms before the last call's: when a frame started that is
-    /// read only now. Along the line as it is now, so a steer point or the end of a slew in between is not undone.
-    /// `None` before the first steer point.
-    pub fn shared_at(&self, local_us: u64) -> Option<u64> {
+    /// Shared time of the line itself at local time `local_us`, which may be some ms before the last
+    /// [shared](Self::shared) call's: what the clock slews to, not what it shows until it is there. `None` before the
+    /// first steer point.
+    pub fn line_at(&self, local_us: u64) -> Option<u64> {
         if !self.steered {
             return None;
         }
         let d = local_us as i64 - self.base_local as i64;
         let corr = (d.saturating_mul(self.rate as i64) + self.frac as i64) >> Q;
-        // the slew left ends at its end ahead; behind, it ran at the same pace while there is any left now
-        let slewed = d.saturating_mul(self.slew as i64) >> Q;
-        let slewed = match self.slew_left.signum() {
-            0 => 0,
-            sign => sign * slewed.min(self.slew_left.abs()),
-        };
-        Some((self.base_shared as i64 + d + corr + slewed) as u64)
+        Some((self.base_shared as i64 + self.slew_left + d + corr) as u64)
     }
 
     /// Advances the line by `d` < [CHUNK] µs of local time: rate correction and slew, in 32-bit products.
@@ -384,12 +384,12 @@ impl SharedClock {
         let followed = self
             .source
             .filter(|_| matches!(was, State::Locked | State::Acquiring));
-        let Some(rank) = self.rank(source) else {
+        let Some(rank) = self.rank(source, point.carried) else {
             return Ok(Steered::Ignored(followed));
         };
         if let Some(f) = followed
             && f != source
-            && self.rank(f).is_some_and(|r| r < rank)
+            && self.rank(f, self.carried).is_some_and(|r| r < rank)
         {
             return Ok(Steered::Ignored(Some(f)));
         }
@@ -450,6 +450,7 @@ impl SharedClock {
         self.rate = rate;
         self.rate_ppb = point.rate_ppb;
         self.source = Some(source);
+        self.carried = point.carried;
         self.steerer = point.steerer;
         self.last_point = now_us;
         self.error_us = point.error_us;
@@ -478,14 +479,16 @@ impl SharedClock {
         self.sources.as_ref().map(Sources::as_slice)
     }
 
-    /// Place of `source` in the ranking, best first; `None` when it isn't allowed.
-    fn rank(&self, source: Source) -> Option<usize> {
+    /// Place of `source` in the ranking, best first; `None` when it isn't allowed. An explicit list ranks a `carried`
+    /// bus time as the bus.
+    fn rank(&self, source: Source, carried: bool) -> Option<usize> {
         match &self.sources {
             Some(list) => list.as_slice().iter().position(|s| *s == source),
             None => Some(match source {
                 Source::Line(_) => 0,
-                Source::Bus => 1,
+                Source::Bus if !carried => 1,
                 Source::Host => 2,
+                Source::Bus => 3,
             }),
         }
     }
@@ -496,7 +499,9 @@ impl SharedClock {
             return State::Free;
         }
         let since = now_us.saturating_sub(self.last_point);
-        let allowed = self.source.is_some_and(|s| self.rank(s).is_some());
+        let allowed = self
+            .source
+            .is_some_and(|s| self.rank(s, self.carried).is_some());
         if since <= self.config.holdover_after_us && allowed {
             let off = self.slew_left_at(now_us).unsigned_abs() + self.error_us as u64;
             if self.locked || off <= self.config.lock_within_us as u64 {
@@ -518,6 +523,11 @@ impl SharedClock {
         let done =
             (d.saturating_mul(self.slew as u64) >> Q).min(self.slew_left.unsigned_abs()) as i64;
         self.slew_left - self.slew_left.signum() * done
+    }
+
+    /// Local time since the last point followed at `now_us`, µs. `None` before the first point.
+    pub fn coasts_us(&self, now_us: u64) -> Option<u64> {
+        self.steered.then(|| now_us.saturating_sub(self.last_point))
     }
 
     /// The source followed (`Acquiring`, `Locked`) or last followed (`Holdover`, `Free` after a lock).

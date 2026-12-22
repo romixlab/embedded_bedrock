@@ -8,7 +8,8 @@
 //! let server = server.with_time(TIME.take(), BusSync(&SYNC));
 //! ```
 
-use ww_chorus::time::{BusClock, Steer as BusSteer, TimeSource};
+use ww_chorus::time::{BusClock, HOLDOVER, Steer as BusSteer, TimeSource};
+use ww_chorus::ww_chorus_api::TimeQuality;
 use ww_si::origins::{DeviceMicros, UnixMicros};
 
 use crate::{Source, State, Steer, Sync};
@@ -18,23 +19,22 @@ use crate::{Source, State, Steer, Sync};
 pub struct BusSync(pub &'static Sync);
 
 impl BusClock for BusSync {
-    /// Also in holdover: the clock still has the time to give on. None once it is free.
-    fn source(&self) -> Option<TimeSource> {
-        self.0.with(|clock, now_us| match clock.state(now_us) {
-            State::Free => None,
-            State::Acquiring | State::Locked | State::Holdover => {
-                clock.source().map(|source| match source {
-                    Source::Line(_) => TimeSource::Line,
-                    Source::Bus => TimeSource::Bus,
-                    Source::Host => TimeSource::Host,
-                })
+    fn source(&self, now: DeviceMicros<u64>) -> Option<TimeSource> {
+        self.0.with(|clock, _| {
+            if clock.coasts_us(now.raw())? >= u64::from(HOLDOVER.get()) {
+                return Some(TimeSource::Free);
             }
+            clock.source().map(|source| match source {
+                Source::Line(_) => TimeSource::Line,
+                Source::Bus => TimeSource::Bus,
+                Source::Host => TimeSource::Host,
+            })
         })
     }
 
-    fn shared_at(&self, local: DeviceMicros<u64>) -> Option<UnixMicros<u64>> {
+    fn line_at(&self, local: DeviceMicros<u64>) -> Option<UnixMicros<u64>> {
         self.0
-            .with(|clock, _| clock.shared_at(local.raw()))
+            .with(|clock, _| clock.line_at(local.raw()))
             .map(UnixMicros::from_raw)
     }
 
@@ -45,6 +45,8 @@ impl BusClock for BusSync {
             rate_ppb: steer.rate.get(),
             error_us: steer.error.get(),
             steerer: 0,
+            // worse than a host's clock: no master with a time of its own sends it
+            carried: steer.quality > TimeQuality::HOST,
         };
         // a rate beyond 3 %, the only refusal, leaves the clock on its last line, which then coasts
         if self.0.steer(point, Source::Bus).is_err() {
