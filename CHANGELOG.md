@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-22
+
 ### Added
 
 - `bedrock_usb` feature `ncm`: CDC-NCM network interface with an embassy-net driver and static buffers; example `g0b1_ncm` (USBD-16).
