@@ -142,7 +142,7 @@ fn packets_each_way() {
     let mut buf = [0; 64];
     assert_eq!(sim.host_out(1, &[9, 8, 7, 6]), Handshake::Ack);
     d.on_interrupt();
-    assert_eq!(now(rx.read_packet(&mut buf)), Ok(4));
+    assert_eq!(now(rx.read_packet(&mut buf)), Ok((4, ())));
     assert_eq!(buf[..4], [9, 8, 7, 6]);
     // nothing more: the read waits
     assert!(poll(rx.read_packet(&mut buf)).is_pending());

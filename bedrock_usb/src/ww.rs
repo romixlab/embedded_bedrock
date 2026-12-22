@@ -202,6 +202,10 @@ impl<E: PacketIn, T: Sleep, F: UsbFramingProtocol> Sender<E, T, F> {
 impl<E: PacketIn, T: Sleep, F: UsbFramingProtocol> PacketSink for Sender<E, T, F> {
     type Error = E::Error;
     type Framing = F;
+    /// One host per endpoint.
+    type Key = ();
+
+    fn switch_to(&mut self, _to: ()) {}
 
     async fn write_packet(&mut self, packet: &[u8]) -> Result<(), Self::Error> {
         match select(self.ep.write(packet), self.timeout.sleep()).await {
@@ -233,13 +237,14 @@ impl<E: PacketOut, F: UsbFramingProtocol> Receiver<E, F> {
 impl<E: PacketOut, F: UsbFramingProtocol> PacketSource for Receiver<E, F> {
     type Error = E::Error;
     type Framing = F;
+    type Key = ();
 
     fn max_packet_len(&self) -> usize {
         self.ep.max_packet() as usize
     }
 
-    async fn read_packet(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
-        self.ep.read(buf).await
+    async fn read_packet(&mut self, buf: &mut [u8]) -> Result<(usize, ()), Self::Error> {
+        self.ep.read(buf).await.map(|len| (len, ()))
     }
 
     async fn wait_connected(&mut self) {
