@@ -31,6 +31,7 @@ test-all:
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v3 --test v3_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v1 --test v1_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v2 --test v2_metapac
+    cargo nextest run --locked -p bedrock_usb --features sim,ww,ncm
     cargo test --doc --workspace --locked
     cargo test --doc --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
 
@@ -56,7 +57,9 @@ lint:
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v3 --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v1 --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v2 --locked -- -D warnings
+    cargo clippy -p bedrock_usb --all-targets --features sim,defmt,ww,ncm --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt --locked -- -D warnings
+    cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt,ncm --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt,embassy-stm32,embassy-stm32/stm32g0b1re --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv7em-none-eabihf --features 'defmt,embassy-stm32-otg,embassy-stm32?/stm32h725ig' --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv7em-none-eabihf --features defmt,embassy-stm32,embassy-stm32/stm32g474re,embassy-stm32/single-bank --locked -- -D warnings
@@ -76,6 +79,10 @@ lint:
     CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --manifest-path {{usb_example}}/Cargo.toml --target thumbv6m-none-eabi --release --locked --target-dir {{usb_example}}/target/o3
     cargo clippy --manifest-path {{usb_example}}/Cargo.toml --target thumbv6m-none-eabi --release --features sof --locked --target-dir {{usb_example}}/target/sof -- -D warnings
     cargo build --manifest-path {{usb_example}}/Cargo.toml --target thumbv6m-none-eabi --release --features sof --locked --target-dir {{usb_example}}/target/sof
+    cargo fmt --manifest-path {{usb_example_ncm}}/Cargo.toml --check
+    cargo clippy --manifest-path {{usb_example_ncm}}/Cargo.toml --target thumbv6m-none-eabi --release --locked -- -D warnings
+    cargo build --manifest-path {{usb_example_ncm}}/Cargo.toml --target thumbv6m-none-eabi --release --locked
+    CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --manifest-path {{usb_example_ncm}}/Cargo.toml --target thumbv6m-none-eabi --release --locked --target-dir {{usb_example_ncm}}/target/o3
     cargo fmt --manifest-path {{usb_example_h7}}/Cargo.toml --check
     cargo clippy --manifest-path {{usb_example_h7}}/Cargo.toml --target thumbv7em-none-eabihf --release --locked -- -D warnings
     cargo build --manifest-path {{usb_example_h7}}/Cargo.toml --target thumbv7em-none-eabihf --release --locked
@@ -99,7 +106,9 @@ lint:
 # bedrock_usb's example firmware (STM32G0B1, vendor bulk loopback): a standalone crate with its own Cargo.lock, built
 # by `lint` at opt-level z (its release profile) and 3, and with SOF timestamps (feature `sof`) at z
 usb_example := "bedrock_usb/examples/g0b1_loopback"
-# the same on the OTG driver: STM32H725, OTG_HS over ULPI, high speed
+# the NCM class on the G0B1: a network interface that answers ping (feature `ncm`)
+usb_example_ncm := "bedrock_usb/examples/g0b1_ncm"
+# the loopback on the OTG driver: STM32H725, OTG_HS over ULPI, high speed
 usb_example_h7 := "bedrock_usb/examples/h725_loopback"
 # the same device on usb_v3 (STM32G474, 16-bit USB SRAM)
 usb_example_v3 := "bedrock_usb/examples/g474_loopback"
@@ -114,6 +123,10 @@ usb-size:
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example}}/target/o3/thumbv6m-none-eabi/release/g0b1_loopback --by-crate --top 8
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example}}/target/o3/thumbv6m-none-eabi/release/g0b1_loopback -m bedrock_usb/src
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example}}/target/sof/thumbv6m-none-eabi/release/g0b1_loopback --by-crate --top 8
+    cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_ncm}}/target/thumbv6m-none-eabi/release/g0b1_ncm --by-crate --top 8
+    cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_ncm}}/target/thumbv6m-none-eabi/release/g0b1_ncm -m bedrock_usb/src
+    cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_ncm}}/target/o3/thumbv6m-none-eabi/release/g0b1_ncm --by-crate --top 8
+    cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_ncm}}/target/o3/thumbv6m-none-eabi/release/g0b1_ncm -m bedrock_usb/src
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_h7}}/target/thumbv7em-none-eabihf/release/h725_loopback --by-crate --top 8
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_h7}}/target/thumbv7em-none-eabihf/release/h725_loopback -m bedrock_usb/src
     cargo run -q --locked -p bedrock_lint_cli -- code-size {{usb_example_h7}}/target/o3/thumbv7em-none-eabihf/release/h725_loopback --by-crate --top 8

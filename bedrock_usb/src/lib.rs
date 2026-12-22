@@ -12,6 +12,9 @@
 //! what happened on EP0. [Usb] joins the two through the [Backend] trait either driver implements: [Usb::run] serves the bus and EP0 and keeps the bus status
 //! ([v4::Status]) for the firmware.
 //!
+//! Classes on top: `ww` (feature `ww`), WireWeaver's vendor interface, and `ncm` (feature `ncm`), a network interface
+//! for embassy-net.
+//!
 //! This module holds the vocabulary the other parts share: endpoint addresses and kinds, single or double
 //! buffering, the setup packet and the standard request and descriptor codes.
 
@@ -38,6 +41,10 @@ mod macros;
 pub mod otg;
 #[doc(hidden)]
 pub use macros::__byte;
+#[cfg(feature = "ncm")]
+pub mod ncm;
+#[cfg(any(feature = "ncm", feature = "ww"))]
+pub mod packet;
 pub mod v1;
 pub mod v3;
 pub mod v4;
@@ -315,6 +322,8 @@ pub mod descriptor_type {
     pub const INTERFACE_ASSOCIATION: u8 = 11;
     pub const BOS: u8 = 15;
     pub const DEVICE_CAPABILITY: u8 = 16;
+    /// A class-specific interface descriptor (CDC 1.2 Table 12).
+    pub const CS_INTERFACE: u8 = 0x24;
 }
 
 /// A device's descriptors and layout as a type, implemented by [descriptors!]: what the control machine, the

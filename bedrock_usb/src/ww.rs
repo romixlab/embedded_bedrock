@@ -1,6 +1,6 @@
 //! The WireWeaver class (feature `ww`): a WireWeaver device API served over two bulk endpoints.
 //!
-//! - [ww_function!] writes the function's descriptors the way `wire_weaver_usb_embassy` does: vendor class 0xFF /
+//! - [ww_function!](crate::ww_function) writes the function's descriptors the way `wire_weaver_usb_embassy` does: vendor class 0xFF /
 //!   0x00, the framing as the interface protocol, the API id as the interface string, a bulk OUT and a bulk IN
 //!   endpoint, the vendor descriptors 0x40-0x42, and the MS OS 2.0 features that make Windows bind WinUSB. The
 //!   constants come from `ww_link` (TR-23), the one definition both stacks and the host use.
@@ -29,7 +29,7 @@ use ww_device::{PacketSink, PacketSource};
 use ww_link::{UsbFraming, UsbFramingProtocol};
 
 use crate::desc::{MsOs20, MsOsFeature, RegValue, WINDOWS_8_1};
-use crate::v4::{BulkIn, BulkOut, EndpointError, Regs};
+pub use crate::packet::{PacketIn, PacketOut};
 
 pub use ww_link::{
     CUSTOM_DESCRIPTOR_TYPE_VENDOR_SPECIFIC_SELF_ID_VERSION,
@@ -157,68 +157,6 @@ macro_rules! ww_function {
         }
     };
 }
-
-/// A bulk IN endpoint the [Sender] can write packets to.
-pub trait PacketIn {
-    type Error;
-    /// The error a write that timed out gives.
-    fn timed_out() -> Self::Error;
-    fn max_packet(&self) -> u16;
-    fn write(&mut self, data: &[u8]) -> impl Future<Output = Result<(), Self::Error>>;
-    fn wait_enabled(&mut self) -> impl Future<Output = ()>;
-}
-
-/// A bulk OUT endpoint the [Receiver] can read packets from.
-pub trait PacketOut {
-    type Error;
-    fn max_packet(&self) -> u16;
-    fn read(&mut self, buf: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>>;
-    fn wait_enabled(&mut self) -> impl Future<Output = ()>;
-}
-
-macro_rules! packet_in {
-    ($buffering:ty) => {
-        impl<R: Regs + Copy, const EP: u8> PacketIn for BulkIn<R, EP, $buffering> {
-            type Error = EndpointError;
-            fn timed_out() -> EndpointError {
-                // as wire_weaver_usb_embassy: a host that stopped reading looks like a disabled endpoint
-                EndpointError::Disabled
-            }
-            fn max_packet(&self) -> u16 {
-                BulkIn::max_packet(self)
-            }
-            fn write(&mut self, data: &[u8]) -> impl Future<Output = Result<(), EndpointError>> {
-                BulkIn::<R, EP, $buffering>::write(self, data)
-            }
-            fn wait_enabled(&mut self) -> impl Future<Output = ()> {
-                BulkIn::wait_enabled(self)
-            }
-        }
-    };
-}
-macro_rules! packet_out {
-    ($buffering:ty) => {
-        impl<R: Regs + Copy, const EP: u8> PacketOut for BulkOut<R, EP, $buffering> {
-            type Error = EndpointError;
-            fn max_packet(&self) -> u16 {
-                BulkOut::max_packet(self)
-            }
-            fn read(
-                &mut self,
-                buf: &mut [u8],
-            ) -> impl Future<Output = Result<usize, EndpointError>> {
-                BulkOut::<R, EP, $buffering>::read(self, buf)
-            }
-            fn wait_enabled(&mut self) -> impl Future<Output = ()> {
-                BulkOut::wait_enabled(self)
-            }
-        }
-    };
-}
-packet_in!(crate::buffer::Single);
-packet_in!(crate::buffer::Double);
-packet_out!(crate::buffer::Single);
-packet_out!(crate::buffer::Double);
 
 /// A timer for the write timeout, so bedrock_usb needs no particular executor or time driver.
 pub trait Sleep {

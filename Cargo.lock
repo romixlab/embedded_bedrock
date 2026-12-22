@@ -221,7 +221,7 @@ dependencies = [
 name = "bedrock_can"
 version = "0.1.0"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "exact_units",
  "ww_api",
  "ww_can_bus",
@@ -245,7 +245,7 @@ dependencies = [
 name = "bedrock_clocks_rt"
 version = "0.1.0"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "exact_units",
  "stm32-metapac",
 ]
@@ -257,14 +257,14 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "critical-section",
- "defmt",
+ "defmt 1.1.1",
 ]
 
 [[package]]
 name = "bedrock_led"
 version = "0.1.0"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
@@ -312,7 +312,7 @@ dependencies = [
  "bedrock_watchdog",
  "cortex-m",
  "critical-section",
- "defmt",
+ "defmt 1.1.1",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
@@ -325,7 +325,7 @@ dependencies = [
 name = "bedrock_slot_store"
 version = "0.1.0"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "embassy-futures",
  "embedded-storage-async",
  "exact_units",
@@ -337,7 +337,7 @@ dependencies = [
 name = "bedrock_sync"
 version = "0.1.0"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "embassy-sync",
  "embassy-time",
  "ww_api",
@@ -352,8 +352,9 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "critical-section",
- "defmt",
+ "defmt 1.1.1",
  "embassy-futures",
+ "embassy-net-driver",
  "embassy-stm32",
  "embassy-time",
  "embassy-usb",
@@ -380,7 +381,7 @@ name = "bedrock_watchdog"
 version = "0.1.0"
 dependencies = [
  "critical-section",
- "defmt",
+ "defmt 1.1.1",
 ]
 
 [[package]]
@@ -913,6 +914,15 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "defmt"
+version = "0.3.101"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4deef977660e373c458df605a913d4ab121db0ccd18d1ad6976dff7d37cddb53"
+dependencies = [
+ "defmt 1.1.1",
+]
+
+[[package]]
+name = "defmt"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2953bfe4f93bbd20cc71198842756f77d161884c99ebbabc41d80231ded88d1"
@@ -1126,6 +1136,9 @@ name = "embassy-net-driver"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "524eb3c489760508f71360112bca70f6e53173e6fe48fc5f0efd0f5ab217751d"
+dependencies = [
+ "defmt 0.3.101",
+]
 
 [[package]]
 name = "embassy-net-driver-channel"
@@ -1450,7 +1463,7 @@ name = "exact_units"
 version = "0.1.1"
 source = "git+https://github.com/romixlab/exact_units#cf60c926ebec7c6c5358a04e8da05a19546667f5"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "exact_units_macros",
  "libm",
  "serde",
@@ -2860,7 +2873,7 @@ name = "shrink_wrap"
 version = "0.2.0"
 source = "git+https://github.com/romixlab/shrink_wrap#4a949270a49a49c1fd7ec735a24cd595b044a1f6"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "either",
  "pastey",
  "serde",
@@ -4008,7 +4021,7 @@ name = "ww_api"
 version = "0.10.0"
 source = "git+https://github.com/vhrdtech/wire_weaver#f8c492ef61c45ff1d02f862474bc74dcfb10835f"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "exact_units",
  "shrink_wrap",
  "wire_weaver_derive",
@@ -4058,7 +4071,7 @@ version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_base#a009f324afbb3418d97d728ab86cadd089304434"
 dependencies = [
  "chrono",
- "defmt",
+ "defmt 1.1.1",
  "exact_units",
  "shrink_wrap",
 ]
@@ -4084,7 +4097,7 @@ name = "ww_dfu"
 version = "0.2.0"
 source = "git+https://github.com/vhrdtech/ww_stdlib#1102350a1efc0aa603f94043c0e2853cfc75cbb9"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "ww_api",
  "ww_si",
 ]
@@ -4094,7 +4107,7 @@ name = "ww_error"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_base#a009f324afbb3418d97d728ab86cadd089304434"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "shrink_wrap",
  "ww_si",
 ]
@@ -4123,7 +4136,7 @@ name = "ww_indication"
 version = "0.1.0"
 source = "git+https://github.com/vhrdtech/ww_stdlib#1102350a1efc0aa603f94043c0e2853cfc75cbb9"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "ww_api",
  "ww_si",
 ]
@@ -4169,7 +4182,7 @@ name = "ww_numeric"
 version = "0.3.0"
 source = "git+https://github.com/vhrdtech/ww_base#a009f324afbb3418d97d728ab86cadd089304434"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "serde",
  "shrink_wrap",
 ]
@@ -4230,7 +4243,7 @@ name = "ww_si"
 version = "0.5.0"
 source = "git+https://github.com/vhrdtech/ww_base#a009f324afbb3418d97d728ab86cadd089304434"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "exact_units",
  "shrink_wrap",
  "ww_numeric",
@@ -4299,7 +4312,7 @@ name = "ww_version"
 version = "0.2.0"
 source = "git+https://github.com/vhrdtech/ww_base#a009f324afbb3418d97d728ab86cadd089304434"
 dependencies = [
- "defmt",
+ "defmt 1.1.1",
  "hex",
  "semver 1.0.28",
  "serde",

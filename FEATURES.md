@@ -1320,6 +1320,26 @@ hardware rules it relies on (RM0444, ES0548, USB 2.0, each quoted) live in our i
   F303 board for the AF and pull-up paths): enumeration on Linux and Windows, `bedrock-usb-ch9` (USBD-6), loopback
   rates, the reconnect after a flash (PA12 low for 10 ms), whether a full 64-byte OUT packet reads 64 at APB1 36 MHz
   (ES096 §2.12.4).
+- 🧪 **USBD-16 CDC-NCM class with an embassy-net driver**: `bedrock_usb::ncm` (feature `ncm`), for Portwright's web
+  API. `ncm_function!` writes the function: communication interface with the notification endpoint, data interface
+  with an empty setting 0 and the bulk pair in setting 1, compatible ID `WINNCM` for Windows' own driver.
+  `State<NTB, RX, TX>` is the static with every buffer; `split` gives the EP0 handler, the `Runner` task and the
+  embassy-net `Device`, which reads and writes frames in those buffers. Blocks (NTB16) from the host are checked
+  whole, tables included, before a frame is handed out; a bad one is dropped and counted with its reason
+  (`Stats`). A block ends at its `wBlockLength`, a short packet or a full buffer, so Windows' missing zero-length
+  packet is no stall. With no free buffer the endpoint NAKs. One frame per block to the host; no NTB32, no CRC mode;
+  the packet filter request is accepted and not applied. The module docs compare it with embassy-usb's `cdc_ncm`.
+  Tests: descriptors by hand on Portwright's endpoint map, class requests and both directions on the simulated
+  usb_v4, each bad field, 60,000 random and mutated blocks, 4,000 random packet streams with a good block after each.
+  `examples/g0b1_ncm` (vendor loopback beside NCM on EP5 / EP7; ping and a UDP echo at 169.254.77.1): 53.9 KiB of
+  flash at opt-level z, 65.3 KiB at 3, of which `ncm/` 3568 B / 2884 B and smoltcp 7.3 / 7.0 KiB; static RAM 15.2 KiB,
+  of which `State<2048, 2, 2>` 7280 B and its task 768 B. Stack from `bedrock-lint frames` at z: the NCM task 856 B, the
+  network task 912 B, `USB_UCPD1_2` 376 B, calls through pointers not followed. Not run on hardware yet (USBD-17).
+- 📋 **USBD-17 NCM hardware test**: `examples/g0b1_ncm` on a Nucleo-G0B1RE: the in-box driver binds on Linux, macOS
+  and Windows 11 (and what Windows 10 does with `WINNCM`), ping and UDP echo at every size around a multiple of 64,
+  throughput, unplug and replug under load, `bedrock-usb-ch9` (USBD-6). Open question: whether a device-level
+  `WINUSB` compatible ID (`ww::MS_OS_20`) keeps Windows from splitting a composite device and so from binding NCM;
+  the example gives `WINUSB` to its function only.
 
 ## Dropped and superseded
 

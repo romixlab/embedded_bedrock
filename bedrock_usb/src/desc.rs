@@ -50,6 +50,11 @@ pub const STRING_FIRST_INTERFACE: u8 = 4;
 /// The one language of the string descriptors, English (United States).
 pub const LANG_ID_EN_US: u16 = 0x0409;
 
+/// `bDescriptorSubtype` of the union functional descriptor (CDC 1.2 Table 13).
+const CDC_UNION: u8 = 0x06;
+/// `bDescriptorSubtype` of the Ethernet networking functional descriptor (CDC 1.2 Table 13).
+const CDC_ETHERNET: u8 = 0x0F;
+
 /// `dwWindowsVersion` of Windows 8.1, the oldest the MS OS 2.0 descriptors work on.
 pub const WINDOWS_8_1: u32 = 0x0603_0000;
 /// `dwWindowsVersion` of Windows 10.
@@ -215,6 +220,18 @@ impl Interface {
         }
     }
 
+    /// The MAC address string of the interface's [Item::CdcEthernet].
+    pub(crate) const fn mac(&self) -> Option<Str> {
+        let mut i = 0;
+        while i < self.items.len() {
+            if let Item::CdcEthernet { mac, .. } = self.items[i] {
+                return Some(mac);
+            }
+            i += 1;
+        }
+        None
+    }
+
     /// `bNumEndpoints`.
     pub const fn endpoint_count(&self) -> u8 {
         let mut n = 0;
@@ -238,6 +255,15 @@ pub enum Item {
     Class {
         kind: u8,
         data: &'static [u8],
+    },
+    /// The CDC union functional descriptor (CDC 1.2 §5.2.3.2): this interface controls the function's next one.
+    /// The numbers come from the interface's place in the device.
+    CdcUnion,
+    /// The CDC Ethernet networking functional descriptor (ECM 1.2 §5.4), without statistics or filters. `mac` is the
+    /// address the host's network interface takes, 12 hex digits; it gets a string index like an interface string.
+    CdcEthernet {
+        mac: Str,
+        max_segment: u16,
     },
 }
 
@@ -621,6 +647,9 @@ impl Device {
                     if i.string_index == index {
                         return Some(i.interface.string);
                     }
+                    if i.mac_index == index {
+                        return i.interface.mac();
+                    }
                 }
                 Str::None
             }
@@ -792,6 +821,24 @@ impl Device {
                             w.u8((data.len() + 2) as u8);
                             w.u8(kind);
                             w.bytes(data);
+                        }
+                        Item::CdcUnion => {
+                            w.u8(5);
+                            w.u8(descriptor_type::CS_INTERFACE);
+                            w.u8(CDC_UNION);
+                            w.u8(next_number - 1); // bControlInterface
+                            w.u8(next_number); // bSubordinateInterface0
+                        }
+                        Item::CdcEthernet { max_segment, .. } => {
+                            w.u8(13);
+                            w.u8(descriptor_type::CS_INTERFACE);
+                            w.u8(CDC_ETHERNET);
+                            w.u8(next_string); // iMACAddress
+                            next_string += 1;
+                            w.bytes(&[0; 4]); // bmEthernetStatistics
+                            w.u16(max_segment);
+                            w.u16(0); // wNumberMCFilters
+                            w.u8(0); // bNumberPowerFilters
                         }
                     }
                     k += 1;
@@ -1008,10 +1055,28 @@ impl Device {
                         "interface string over 126 UTF-16 code units"
                     );
                 }
+                let mut macs = 0;
                 let mut k = 0;
                 while k < iface.items.len() {
                     match iface.items[k] {
                         Item::Endpoint(ep) => check_endpoint(&ep),
+                        Item::CdcUnion => assert!(
+                            i + 1 < func.interfaces.len()
+                                && func.interfaces[i + 1].alt_setting == 0,
+                            "Item::CdcUnion names the function's next interface, which must follow this one"
+                        ),
+                        Item::CdcEthernet { mac, .. } => {
+                            macs += 1;
+                            strings += 1;
+                            assert!(macs == 1, "an interface has one Item::CdcEthernet at most");
+                            assert!(
+                                mac.is_some(),
+                                "iMACAddress is mandatory: Str::Const or Str::Runtime"
+                            );
+                            if let Str::Const(s) = mac {
+                                assert!(s.len() == 12, "a MAC address string is 12 hex digits");
+                            }
+                        }
                         Item::Class { data, .. } => {
                             assert!(
                                 data.len() <= 253,
@@ -1192,11 +1257,13 @@ const fn function_interface_count(f: &Function) -> u8 {
     n
 }
 
-/// An interface entry with the number and string index the descriptors give it.
+/// An interface entry with the number and string indices the descriptors give it.
 #[derive(Copy, Clone)]
 pub(crate) struct InterfaceAt {
     pub(crate) number: u8,
     pub(crate) string_index: u8,
+    /// `iMACAddress` of its [Item::CdcEthernet], 0 without one.
+    pub(crate) mac_index: u8,
     pub(crate) interface: &'static Interface,
 }
 
@@ -1236,9 +1303,16 @@ impl Interfaces {
                 } else {
                     0
                 };
+                let mac_index = if iface.mac().is_some() {
+                    self.string += 1;
+                    self.string - 1
+                } else {
+                    0
+                };
                 return Some(InterfaceAt {
                     number: self.number - 1,
                     string_index,
+                    mac_index,
                     interface: iface,
                 });
             }
@@ -1637,5 +1711,51 @@ mod tests {
             ..Device::new(1, 2)
         }
         .check();
+    }
+
+    /// An Ethernet control interface with the address string `mac`, and its data interface when `with_data`.
+    fn check_ethernet(mac: Str, with_data: bool) {
+        let items: &'static [Item] = std::vec![
+            Item::CdcUnion,
+            Item::CdcEthernet {
+                mac,
+                max_segment: 1514
+            }
+        ]
+        .leak();
+        let control = Interface {
+            class: 2,
+            items,
+            ..Interface::vendor()
+        };
+        let interfaces: &'static [Interface] = if with_data {
+            std::vec![control, Interface::vendor()].leak()
+        } else {
+            std::vec![control].leak()
+        };
+        let functions: &'static [Function] = std::vec![Function {
+            interfaces,
+            ..Function::vendor()
+        }]
+        .leak();
+        Device {
+            functions,
+            ..Device::new(1, 2)
+        }
+        .check();
+    }
+
+    #[test]
+    fn cdc_ethernet_is_checked() {
+        check_ethernet(Str::Runtime, true);
+        check_ethernet(Str::Const("020000ABCDEF"), true);
+        for (mac, with_data) in [
+            (Str::Runtime, false),
+            (Str::Const("0200"), true),
+            (Str::None, true),
+        ] {
+            let r = std::panic::catch_unwind(|| check_ethernet(mac, with_data));
+            assert!(r.is_err(), "{mac:?}, data interface {with_data}");
+        }
     }
 }

@@ -51,6 +51,7 @@ dependencies = [
  "cortex-m",
  "critical-section",
  "defmt 1.1.1",
+ "embassy-net-driver",
  "embassy-stm32",
 ]
 

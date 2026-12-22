@@ -1,0 +1,33 @@
+[package]
+name = "g0b1_ncm"
+version = "0.1.0"
+edition = "2024"
+description = "bedrock_usb example: a USB network interface (CDC-NCM) on the STM32G0B1, ping and a UDP echo"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# standalone firmware crate for thumbv6m-none-eabi: keeps the embedded_bedrock workspace from claiming it
+[workspace]
+
+[dependencies]
+bedrock_usb = { path = "../..", features = ["embassy-stm32", "defmt", "ncm"] }
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32g0b1re", "time-driver-any", "unstable-pac"] }
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-net = { version = "0.9.1", features = ["defmt", "medium-ethernet", "proto-ipv4", "udp", "auto-icmp-echo-reply"] }
+embassy-time = "0.5.1"
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+defmt = "1.0"
+defmt-rtt = "1.0"
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+static_cell = "2.1"
+portable-atomic = { version = "1.11", features = ["critical-section"] } # static_cell on the M0+, which has no CAS
+
+[profile.release]
+codegen-units = 1
+debug = 2               # debug info does not end up in flash; the size measurement reads its line table
+debug-assertions = false
+incremental = false
+lto = "fat"
+opt-level = "z"         # `just lint` builds it at 3 too (CARGO_PROFILE_RELEASE_OPT_LEVEL)
+overflow-checks = false
