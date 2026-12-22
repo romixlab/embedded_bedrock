@@ -15,6 +15,7 @@ wire_weaver_core = { path = "../wire_weaver/wire_weaver_core" }
 wire_weaver_derive = { path = "../wire_weaver/wire_weaver_derive" }
 wire_weaver_evolution = { path = "../wire_weaver/wire_weaver_evolution" }
 ww_api = { path = "../wire_weaver/ww_api" }
+ww_chorus = { path = "../wire_weaver/ww_chorus" }
 ww_client_server = { path = "../wire_weaver/ww_client_server" }
 ww_clock_sync = { path = "../wire_weaver/ww_clock_sync" }
 ww_device = { path = "../wire_weaver/ww_device" }
