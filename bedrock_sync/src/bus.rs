@@ -12,7 +12,7 @@ use ww_chorus::time::{BusClock, HOLDOVER, Steer as BusSteer, TimeSource};
 use ww_chorus::ww_chorus_api::TimeQuality;
 use ww_si::origins::{DeviceMicros, UnixMicros};
 
-use crate::{Source, State, Steer, Sync};
+use crate::{Source, Steer, Sync};
 
 /// A [Sync] as the clock of its bus's time.
 #[derive(Copy, Clone)]
