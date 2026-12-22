@@ -50,6 +50,8 @@ pub const STRING_FIRST_INTERFACE: u8 = 4;
 /// The one language of the string descriptors, English (United States).
 pub const LANG_ID_EN_US: u16 = 0x0409;
 
+/// `bDescriptorSubtype` of the call management functional descriptor (CDC 1.2 Table 13).
+const CDC_CALL_MANAGEMENT: u8 = 0x01;
 /// `bDescriptorSubtype` of the union functional descriptor (CDC 1.2 Table 13).
 const CDC_UNION: u8 = 0x06;
 /// `bDescriptorSubtype` of the Ethernet networking functional descriptor (CDC 1.2 Table 13).
@@ -259,6 +261,9 @@ pub enum Item {
     /// The CDC union functional descriptor (CDC 1.2 §5.2.3.2): this interface controls the function's next one.
     /// The numbers come from the interface's place in the device.
     CdcUnion,
+    /// The CDC call management functional descriptor (PSTN 1.2 §5.3.1) of a device that doesn't handle call management;
+    /// it names the function's next interface as the data interface.
+    CdcCallManagement,
     /// The CDC Ethernet networking functional descriptor (ECM 1.2 §5.4), without statistics or filters. `mac` is the
     /// address the host's network interface takes, 12 hex digits; it gets a string index like an interface string.
     CdcEthernet {
@@ -829,6 +834,13 @@ impl Device {
                             w.u8(next_number - 1); // bControlInterface
                             w.u8(next_number); // bSubordinateInterface0
                         }
+                        Item::CdcCallManagement => {
+                            w.u8(5);
+                            w.u8(descriptor_type::CS_INTERFACE);
+                            w.u8(CDC_CALL_MANAGEMENT);
+                            w.u8(0); // bmCapabilities
+                            w.u8(next_number); // bDataInterface
+                        }
                         Item::CdcEthernet { max_segment, .. } => {
                             w.u8(13);
                             w.u8(descriptor_type::CS_INTERFACE);
@@ -1060,10 +1072,10 @@ impl Device {
                 while k < iface.items.len() {
                     match iface.items[k] {
                         Item::Endpoint(ep) => check_endpoint(&ep),
-                        Item::CdcUnion => assert!(
+                        Item::CdcUnion | Item::CdcCallManagement => assert!(
                             i + 1 < func.interfaces.len()
                                 && func.interfaces[i + 1].alt_setting == 0,
-                            "Item::CdcUnion names the function's next interface, which must follow this one"
+                            "Item::CdcUnion and Item::CdcCallManagement name the function's next interface, which must follow this one"
                         ),
                         Item::CdcEthernet { mac, .. } => {
                             macs += 1;

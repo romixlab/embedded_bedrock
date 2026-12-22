@@ -1,5 +1,5 @@
-//! The packet interface of an endpoint as the classes ([crate::ww], [crate::ncm]) use it, so a class is written once
-//! for every buffering and is tested on endpoints without a peripheral.
+//! The packet interface of an endpoint as the classes ([crate::ww], [crate::ncm], [crate::acm]) use it, so a class is
+//! written once for every buffering and is tested on endpoints without a peripheral.
 
 use core::future::Future;
 

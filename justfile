@@ -31,7 +31,7 @@ test-all:
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v3 --test v3_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v1 --test v1_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v2 --test v2_metapac
-    cargo nextest run --locked -p bedrock_usb --features sim,ww,ncm
+    cargo nextest run --locked -p bedrock_usb --features sim,ww,ncm,acm
     cargo test --doc --workspace --locked
     cargo test --doc --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
 
@@ -57,9 +57,9 @@ lint:
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v3 --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v1 --locked -- -D warnings
     cargo clippy -p bedrock_usb --all-targets --features sim,defmt,metapac-check-v2 --locked -- -D warnings
-    cargo clippy -p bedrock_usb --all-targets --features sim,defmt,ww,ncm --locked -- -D warnings
+    cargo clippy -p bedrock_usb --all-targets --features sim,defmt,ww,ncm,acm --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt --locked -- -D warnings
-    cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt,ncm --locked -- -D warnings
+    cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt,ncm,acm --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv6m-none-eabi --features defmt,embassy-stm32,embassy-stm32/stm32g0b1re --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv7em-none-eabihf --features 'defmt,embassy-stm32-otg,embassy-stm32?/stm32h725ig' --locked -- -D warnings
     cargo clippy -p bedrock_usb --target thumbv7em-none-eabihf --features defmt,embassy-stm32,embassy-stm32/stm32g474re,embassy-stm32/single-bank --locked -- -D warnings

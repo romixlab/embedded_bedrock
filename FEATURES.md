@@ -1340,6 +1340,15 @@ hardware rules it relies on (RM0444, ES0548, USB 2.0, each quoted) live in our i
   throughput, unplug and replug under load, `bedrock-usb-ch9` (USBD-6). Open question: whether a device-level
   `WINUSB` compatible ID (`ww::MS_OS_20`) keeps Windows from splitting a composite device and so from binding NCM;
   the example gives `WINUSB` to its function only.
+- 🧪 **USBD-18 CDC-ACM serial port class**: `bedrock_usb::acm` (feature `acm`), for Portwright's plug UART.
+  `acm_function!` writes the function: communication interface 02h / 02h / 00h with the notification endpoint, data
+  interface with the bulk pair. No MS OS 2.0 compatible ID: Usbser.sys binds by class and subclass. `State::split`
+  gives the EP0 handler, `Notify` for the notification endpoint and `Port` with the line coding, DTR, breaks and the
+  count of opens. A line coding the firmware's check turns down is stalled and counted, and the old one stays. The
+  carrier is told once per open and never dropped; receive errors go out as SERIAL_STATE. The firmware moves the
+  bytes on the bulk endpoints itself. `Item::CdcCallManagement` is new in `desc`. Tests: descriptors by hand, every
+  request and notification on the simulated usb_v4. Not run on hardware: enumeration on Linux, macOS and Windows 11
+  inside a composite device, a terminal's open, line change, break and close, `bedrock-usb-ch9` (USBD-6).
 
 ## Dropped and superseded
 

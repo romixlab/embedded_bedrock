@@ -12,6 +12,8 @@ defmt = ["dep:defmt", "embassy-net-driver?/defmt"]
 ww = ["dep:ww_device", "dep:ww_link", "dep:embassy-futures"]
 # The CDC-NCM class (`ncm`): a USB network interface as an embassy-net driver, its buffers in one static
 ncm = ["dep:embassy-futures", "dep:embassy-net-driver"]
+# The CDC-ACM class (`acm`): a serial port with the operating system's own driver
+acm = []
 # `ww::Sleep` for embassy_time::Duration, the write timeout of `ww::Sender`
 embassy-time = ["dep:embassy-time"]
 # The simulated usb_v4 peripheral (`v4::sim`) and OTG core (`otg::sim`), std, for host tests of code built on the drivers

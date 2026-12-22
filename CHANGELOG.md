@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Added
+
+- `bedrock_usb` feature `acm`: CDC-ACM serial port with line coding, DTR, break and serial state (USBD-18).
+
 ## [0.13.0] - 2026-12-23
 
 ### Changed

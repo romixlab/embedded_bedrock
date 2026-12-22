@@ -12,8 +12,8 @@
 //! what happened on EP0. [Usb] joins the two through the [Backend] trait either driver implements: [Usb::run] serves the bus and EP0 and keeps the bus status
 //! ([v4::Status]) for the firmware.
 //!
-//! Classes on top: `ww` (feature `ww`), WireWeaver's vendor interface, and `ncm` (feature `ncm`), a network interface
-//! for embassy-net.
+//! Classes on top: `ww` (feature `ww`), WireWeaver's vendor interface, `ncm` (feature `ncm`), a network interface
+//! for embassy-net, and `acm` (feature `acm`), a serial port.
 //!
 //! This module holds the vocabulary the other parts share: endpoint addresses and kinds, single or double
 //! buffering, the setup packet and the standard request and descriptor codes.
@@ -32,6 +32,8 @@ extern crate std;
 ))]
 use stm32_metapac as _;
 
+#[cfg(feature = "acm")]
+pub mod acm;
 pub mod control;
 pub mod desc;
 pub mod device;
@@ -43,7 +45,7 @@ pub mod otg;
 pub use macros::__byte;
 #[cfg(feature = "ncm")]
 pub mod ncm;
-#[cfg(any(feature = "ncm", feature = "ww"))]
+#[cfg(any(feature = "acm", feature = "ncm", feature = "ww"))]
 pub mod packet;
 pub mod v1;
 pub mod v3;

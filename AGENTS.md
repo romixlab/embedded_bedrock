@@ -91,6 +91,7 @@ so a missing entry means work nobody sees.
   own `Mmio` (half-word SRAM accesses, 16-bit registers), addresses, VDDUSB and embassy glue; `tests/v3_metapac.rs`
   holds it to the G474's metapac. `ncm/` (feature `ncm`) is the CDC-NCM class: `ncm_function!`, the
   checks on the host's blocks (`ntb.rs`, fuzzed in `ntb_tests.rs`) and an embassy-net driver over static buffers.
+  `acm/` (feature `acm`) is the CDC-ACM serial port: `acm_function!`, the line requests and the notifications.
   `examples/g0b1_loopback` and `examples/g0b1_ncm` (usb_v4), `examples/g474_loopback` (usb_v3) and
   `examples/h725_loopback` (OTG_HS over ULPI) are standalone firmware crates with their own Cargo.lock, built by
   `just lint` at opt-level z and 3 and measured by `just usb-size`. Firmware takes it by path, like `bedrock_led`.
