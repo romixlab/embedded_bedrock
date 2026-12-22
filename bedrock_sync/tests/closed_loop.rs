@@ -97,12 +97,12 @@ fn run(board: &Board, secs: u64, ahead_us: Option<u64>) -> Run {
         {
             next_steer = host + steer;
             // the point at the device's present by the fit, arriving one delay later
-            let at = fit.local_at(host as f64 * 1000.0).max(0.0) as u64;
+            let at = fit.local_at(host as i64 * 1000).max(0) as u64;
             let point = Steer {
                 local_us: at / 1000,
-                shared_us: UTC + (fit.shared_at(at / 1000 * 1000) / 1000.0) as u64,
-                rate_ppb: fit.rate_ppb(),
-                error_us: fit.error_us(),
+                shared_us: UTC + (fit.shared_at(at / 1000 * 1000) / 1000) as u64,
+                rate_ppb: fit.rate_ppb,
+                error_us: fit.error().get(),
                 steerer: 0,
             };
             in_flight = Some((host + board.min_us + rng.below(board.jitter_us), point));
