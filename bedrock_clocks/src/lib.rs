@@ -18,6 +18,10 @@ pub mod overflow;
 pub mod source;
 pub mod text;
 
+// Only tests/g0_metapac.rs reads it; without a use here cargo reports the optional dependency as unused
+#[cfg(all(feature = "metapac-check-g0", not(feature = "h72x")))]
+use stm32_metapac as _;
+
 pub use finding::{Finding, Severity};
 pub use knob::KnobError;
 pub use overflow::Overflow;

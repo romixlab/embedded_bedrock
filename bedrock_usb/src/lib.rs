@@ -20,6 +20,15 @@
 #[cfg(test)]
 extern crate std;
 
+// Only the tests/*_metapac.rs targets read it; without a use here cargo reports the optional dependency as unused
+#[cfg(any(
+    feature = "metapac-check",
+    feature = "metapac-check-v3",
+    feature = "metapac-check-v1",
+    feature = "metapac-check-v2"
+))]
+use stm32_metapac as _;
+
 pub mod control;
 pub mod desc;
 pub mod device;

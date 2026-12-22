@@ -18,12 +18,14 @@ test *flags:
 # into one build instead of three, so WireWeaver, embassy-time and friends compile once for all of them instead
 # of once per crate. `pkg/feature` scopes each feature to its crate: a bare `--features embassy` would also turn
 # embassy on for bedrock_rom_boot, which needs a chip family (firmware only) for that to make sense.
-# bedrock_watchdog joins the second run with its `rp235x` driver.
+# bedrock_watchdog runs alone with its `rp235x` driver: next to bedrock_rom_boot, `bedrock_watchdog/rp235x` would turn
+# on that crate's optional dependency too.
 # Doctests separately: nextest doesn't run them (its own limitation), and they're cheap next to the unit tests'
 # linking cost.
 test-all:
     cargo nextest run --workspace --locked
-    cargo nextest run --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot -p bedrock_watchdog --features bedrock_watchdog/rp235x,bedrock_watchdog/defmt,bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
+    cargo nextest run --locked -p bedrock_led -p bedrock_sync -p bedrock_rom_boot --features bedrock_led/embassy,bedrock_led/ww-indication,bedrock_led/strip,bedrock_led/defmt,bedrock_sync/embassy,bedrock_sync/ww-timebase,bedrock_sync/sof,bedrock_sync/defmt,bedrock_rom_boot/ww-dfu,bedrock_rom_boot/defmt
+    cargo nextest run --locked -p bedrock_watchdog --features rp235x,defmt
     cargo nextest run --locked -p bedrock_usb --features metapac-check --test v4_metapac
     cargo nextest run --locked -p bedrock_clocks --no-default-features --features metapac-check-g0 --test g0_metapac
     cargo nextest run --locked -p bedrock_usb --features metapac-check-v3 --test v3_metapac
