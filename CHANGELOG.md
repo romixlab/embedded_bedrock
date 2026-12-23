@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** takes `exact_units` 0.2.0, with the wire_weaver, ww_base and ww_stdlib commits that use it: move them together.
+
 ## [0.14.0] - 2026-12-23
 
 ### Added

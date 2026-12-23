@@ -68,7 +68,7 @@ defmt = { version = "1.0", default-features = false }
 embassy-futures = { version = "0.1.2", default-features = false }
 embedded-storage-async = { version = "0.4.1", default-features = false }
 # exact_units by git, no rev: Cargo.lock pins the commit, the same one wire_weaver resolves, so the tree has one exact_units
-exact_units = { version = "0.1.0", git = "https://github.com/romixlab/exact_units", default-features = false }
+exact_units = { version = "0.2.0", git = "https://github.com/romixlab/exact_units", default-features = false }
 
 # Local development against the sibling checkout: uncomment (see also `just dev-local` and .cargo/sibling-patch.toml)
 # [patch."https://github.com/romixlab/exact_units"]
