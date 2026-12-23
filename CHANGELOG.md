@@ -9,6 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Added
+
+- `bedrock_sync` feature `bus-time`: `BusSync` gives a `Sync` to wire_weaver's `Server::with_time`, for a CAN bus's shared time (DEV-21).
+- `SharedClock::line_at` and `coasts_us`: the line it slews to, and how long it has had no point. (DEV-21)
+
+### Changed
+
+- **Breaking:** `bedrock_sync::Source` has `Bus`, ranked after a line and before the host. (DEV-21)
+- **Breaking:** `bedrock_sync::Steer` has `carried`: the host goes before a bus time that a node only carries on. (DEV-21)
+
 ## [0.13.1] - 2026-12-23
 
 ### Added

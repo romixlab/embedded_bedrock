@@ -556,6 +556,9 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   5 s once locked; on the device 3 s quiet plus B's next point).
   Closed-loop test against wire_weaver's `Estimator` (`tests/closed_loop.rs`, simulated USB): a board 250 ms off is
   within 2 ms in 5 s (was 25 s), ticks never above 10.1 ms. Hardware (one of our PCs, 21 Oct 2026, `ww sync` with Portwright B153A, rePort B200 and B135B): all three locked within 2 ms after 1.2 s from a fresh start and 2.4 s after 45 s in holdover; LED phase as ww sync estimates it 30 µs to 1.0 ms apart (±1.5-2.5 ms, rePort's and Portwright's ~1.4-1.8 ms round trips); over 5 min Portwright left once on a -2.0 ms residual (±1.2 ms) and was back in 37 s. No logic analyser on this PC: the phase is not measured on the pins.
+- 🧪 **DEV-21 Shared clock on the bus's time** (`bedrock_sync`, feature `bus-time`): `Source::Bus`, after a line and
+  before the host, and `bus::BusSync`, a `Sync` as wire_weaver's `BusClock` (CBUS-5), so a board follows its CAN bus's
+  time master or is the master. `SharedClock::shared_at` looks back to when a frame started. Missing: a run on boards.
 - 🧪 **DEV-14 Status LEDs in phase** (`bedrock_led` with `bedrock_sync`): `Animation::align(SharedTime)` puts a breath
   or blink at `t mod period` of shared time (UTC), WSPR-style, so boards showing the same mode are in phase with
   nothing passed around (wire_weaver STD-50); `Leds::align` for all LEDs, `Indication::run_with(modes, shared, show)`

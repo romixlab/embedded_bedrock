@@ -188,6 +188,7 @@ impl ClockServer {
             rate_ppb: point.rate.get(),
             error_us: point.error.get(),
             steerer: point.steerer.as_ref().map_or(0, |s| s.id.0),
+            carried: false,
         };
         match clock.steer_with(now_us, steer, Source::Host, osc) {
             Ok(Steered::Ignored(source)) => Ok(source.map(sync_source)),
@@ -260,7 +261,8 @@ impl ClockServer {
     /// `info().sync_formats` of a board without a sync line: none (host steering needs no format).
     pub const NO_LINE: &'static [SyncFormat] = &[];
 
-    /// `Clock::set_sources`: the list, best first, or `None` for the fixed ranking (a locked line before the host).
+    /// `Clock::set_sources`: the list, best first, or `None` for the fixed ranking (a locked line, the bus,
+    /// the host).
     /// `Unsupported` for a line format not in `supported` (the board's `info().sync_formats`), `InvalidArgument` for
     /// a source named twice, more than [Sources::MAX] of them, or one from a newer API.
     pub fn set_sources(
@@ -290,6 +292,7 @@ impl ClockServer {
             }
             list[len] = match s {
                 SyncSource::Host => Source::Host,
+                SyncSource::Bus => Source::Bus,
                 SyncSource::Line { format } if !supported.contains(&format) => {
                     return Err(CommonError::Unsupported);
                 }
@@ -332,6 +335,7 @@ pub fn sync_source(source: Source) -> SyncSource {
         Source::Line(Line::Pps) => SyncSource::Line {
             format: SyncFormat::Pps,
         },
+        Source::Bus => SyncSource::Bus,
         Source::Host => SyncSource::Host,
     }
 }
@@ -469,6 +473,7 @@ mod tests {
             rate_ppb: 0,
             error_us: 2,
             steerer: 0,
+            carried: false,
         };
         clock.steer(0, line, Source::Line(Line::IrigB)).unwrap();
         let point = SteerPoint {
