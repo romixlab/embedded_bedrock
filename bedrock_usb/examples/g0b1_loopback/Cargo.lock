@@ -1618,8 +1618,8 @@ dependencies = [
 
 [[package]]
 name = "wire_weaver_core"
-version = "0.18.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+version = "0.19.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "anyhow",
  "cargo_toml",
@@ -1641,8 +1641,8 @@ dependencies = [
 
 [[package]]
 name = "wire_weaver_derive"
-version = "0.18.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+version = "0.19.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "anyhow",
  "cargo_toml",
@@ -1660,8 +1660,8 @@ dependencies = [
 
 [[package]]
 name = "ww_api"
-version = "0.18.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+version = "0.19.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "defmt 1.1.1",
  "exact_units",
@@ -1704,7 +1704,7 @@ dependencies = [
 [[package]]
 name = "ww_lz4"
 version = "0.1.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "lz4_flex",
 ]
@@ -1722,7 +1722,7 @@ dependencies = [
 [[package]]
 name = "ww_self"
 version = "0.3.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "anyhow",
  "exact_units",
@@ -1748,8 +1748,8 @@ dependencies = [
 
 [[package]]
 name = "ww_snapshots"
-version = "0.18.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+version = "0.19.0"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "anyhow",
  "elsa",
@@ -1768,7 +1768,7 @@ dependencies = [
 [[package]]
 name = "ww_timebase"
 version = "0.1.0"
-source = "git+https://github.com/vhrdtech/wire_weaver#31992d5f51041cbcaaed40e83d6b129324307db2"
+source = "git+https://github.com/vhrdtech/wire_weaver#79ae04a46beb34aeb49f239dcf4304a6eec34696"
 dependencies = [
  "ww_api",
  "ww_date_time",
