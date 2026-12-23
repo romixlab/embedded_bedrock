@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
 ### Added
 
 - `bedrock_sync` feature `bus-time`: `BusSync` gives a `Sync` to wire_weaver's `Server::with_time`, for a CAN bus's shared time (DEV-21).
