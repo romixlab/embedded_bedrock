@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 - **Breaking:** `bedrock_sync::Source` has `Bus`, ranked after a line and before the host. (DEV-21)
 - **Breaking:** `bedrock_sync::Steer` has `carried`: the host goes before a bus time that a node only carries on. (DEV-21)
+- **Breaking:** Crates build against wire_weaver 0.18 and ww_stdlib 0.19; firmware moves its pins with them (USBD-5).
 
 ## [0.13.1] - 2026-12-23
 
