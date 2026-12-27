@@ -143,9 +143,7 @@ usb-size:
 # Build bedrock-lint (the firmware lint) and install it on this PC
 install:
     cargo build --profile deploy --locked -p bedrock_lint_cli
-    # With an optional internal release-management tool (tpm) on PATH: install through it (kept-releases stack,
-    # one copy on PATH); otherwise: cargo install
-    if command -v tpm >/dev/null; then tpm install target/deploy/bedrock-lint; else cargo install --locked --path bedrock_lint_cli; fi
+    cargo install --locked --path bedrock_lint_cli
 
 # One crate per git repository moves all crates of that repository (wire_weaver, ww_base, ww_stdlib, ww_tape,
 # shrink_wrap, exact_units); commit the locks as `build: wire_weaver <sha>`.
