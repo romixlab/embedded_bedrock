@@ -697,6 +697,12 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   `-Zlocation-detail=none` (TPL-81) the message has no `file:line`, so the host names the panic site from these
   addresses and the ELF of the record's build id. Heuristic tested on the host; open: a forced panic on a board
   decoded by the host side.
+- 🧪 **ROB-21 The call chain of a panic was the one of the crash before** (bug, fixed 27 Dec 2026): `capture_panic`
+  copies the RAM record to the stack and searched the stack from below that copy, so it found the 32 stack words of the
+  crash before first. Every panic was affected while an older crash was in the record; a HardFault record never, as its
+  search starts at the exception frame. The search starts above the copy now (`bedrock_crash/src/call_chain.rs`), and the
+  host tests run that same code with the record on the stack. Seen on an STM32G0B1 (Portwright rev A board). Open: two
+  different panics in a row on a board with the fix.
 - 🧪 **ROB-16 Boot-loop rescue policy**: `bedrock_crash`'s record counts consecutive abnormal resets (panic, fault,
   lockup, watchdog) and, apart, consecutive watchdog resets. `RescuePolicy` says when the firmware goes to the ROM
   bootloader instead of starting: `DEFAULT` is 3 abnormal resets without a healthy mark (`mark_healthy`, after 10 s

@@ -18,6 +18,8 @@
 //! This crate has no WireWeaver dependency: the firmware converts a [View] into `ww_firmware_info::ResetRecord`
 //! (the bedrock template generates that code in `src/ww.rs`).
 
+#[cfg(any(feature = "cortex-m", test))]
+mod call_chain;
 #[cfg(feature = "cortex-m")]
 mod cortex_m;
 pub mod rp;

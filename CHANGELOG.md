@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Fixed
+
+- `bedrock_crash`: a panic after an earlier crash records its own call chain, not the one of that crash. (ROB-21)
+
 ## [0.15.0] - 2026-12-23
 
 ### Changed

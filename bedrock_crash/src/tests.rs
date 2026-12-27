@@ -342,6 +342,83 @@ fn return_addresses_follow_a_call() {
     assert!(!is_return_address(0x0800_2001, text, code), "past .text");
 }
 
+/// The stack of a panic handler: its copy of the RAM record, then the frames of its callers.
+#[repr(C)]
+struct PanicStack {
+    copy: Record,
+    callers: [u32; 6],
+}
+
+/// What a panic with these callers makes of the RAM record: the copy, the capture, the reset, as the firmware does it.
+fn panic_and_reset(ram: &mut Record, callers: [u32; 6]) {
+    let mut stack = PanicStack {
+        copy: *ram,
+        callers,
+    };
+    let base = &raw mut stack;
+    let scan = call_chain::Stack {
+        top: base.addr() + size_of::<PanicStack>(),
+        // SAFETY: an aligned word of `stack`, which outlives the scan
+        word_at: move |a: usize| unsafe {
+            base.cast::<u32>().byte_add(a - base.addr()).read_volatile()
+        },
+        is_return_address: |word: u32| word >> 24 == 0x08,
+    };
+    // SAFETY: `stack` is alive, and nothing else uses the copy during the call
+    let copy = unsafe { &mut (*base).copy };
+    call_chain::capture_panic(copy, Some(5), &ID, &scan, "a panic");
+    *ram = stack.copy;
+    ram.on_boot(Cause::Software);
+}
+
+/// ROB-21: the handler's copy of the record lies on the stack it searches.
+#[test]
+fn a_panic_reports_its_own_callers_after_any_crash() {
+    const CALLERS: [u32; 6] = [0x0800_0101, 7, 0x0800_0203, 0, 0x2000_0000, 0x0800_0305];
+    const FOUND: [u32; 3] = [0x0800_0101, 0x0800_0203, 0x0800_0305];
+    // nothing before, a short chain, a full one as after a stack overflow
+    for old in [0, 3, STACK_WORDS] {
+        for cause in [Cause::Panic, Cause::Fault] {
+            let mut ram = Record::empty();
+            ram.on_boot(Cause::PowerOn);
+            if old > 0 {
+                ram.capture(cause, Some(1), &ID, |w| {
+                    for i in 0..old as u32 {
+                        assert!(w.push_stack(0x0800_1001 + 2 * i));
+                    }
+                });
+                ram.on_boot(Cause::Software);
+            }
+            panic_and_reset(&mut ram, CALLERS);
+            let v = ram.view();
+            let crash = v.crash.expect("the panic");
+            assert_eq!(crash.stack, FOUND, "after {old} words of a {cause:?}");
+            assert_eq!((v.cause, crash.message), (Cause::Panic, "a panic"));
+
+            // and the next one, in other callers
+            panic_and_reset(&mut ram, [0x0800_0407, 0, 0, 0, 0, 0]);
+            let v = ram.view();
+            assert_eq!(v.crash.expect("the second panic").stack, [0x0800_0407_u32]);
+        }
+    }
+}
+
+#[test]
+fn a_panic_after_a_clear_reports_its_own_callers() {
+    let mut ram = Record::empty();
+    ram.on_boot(Cause::PowerOn);
+    panic_and_reset(&mut ram, [0x0800_0101; 6]);
+    let mut snapshot = Snapshot::new(ram);
+    snapshot.clear_snapshot();
+    ram = snapshot.record;
+    assert!(ram.view().crash.is_none());
+    panic_and_reset(&mut ram, [0x0800_0203, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        ram.view().crash.expect("the panic").stack,
+        [0x0800_0203_u32]
+    );
+}
+
 fn rescue_due(r: &Record) -> bool {
     RescuePolicy::DEFAULT.rescue_due(&r.view())
 }
