@@ -371,6 +371,38 @@ fn panic_and_reset(ram: &mut Record, callers: [u32; 6]) {
     ram.on_boot(Cause::Software);
 }
 
+/// ROB-22: a crash reads the stack it is on, up to that stack's top.
+#[test]
+fn a_crash_searches_only_the_stack_it_is_on() {
+    const TOP: usize = 0x2405_0000;
+    let two = Stacks {
+        interrupts: 0x2000_0000..0x2000_1C00,
+        thread: 0x2400_0000..TOP,
+    };
+    let end = |address| stacks::search_end(Some(&two), TOP, address);
+    for address in [0x2000_0000, 0x2000_1BFC] {
+        assert_eq!(end(address), Some(0x2000_1C00), "interrupts {address:#x}");
+    }
+    for address in [0x2400_0000, TOP - 4] {
+        assert_eq!(end(address), Some(TOP), "thread {address:#x}");
+    }
+    // below each stack, at its top, and in flash
+    for address in [0x1FFF_FFFC, 0x2000_1C00, 0x23FF_FFFC, TOP, 0x0800_0000] {
+        assert_eq!(end(address), None, "neither {address:#x}");
+    }
+}
+
+/// ROB-22: firmware that never names its stacks has one, and its top does not depend on the address.
+#[test]
+fn one_stack_ends_at_its_top() {
+    for address in [0, 0x2000_0000, 0x2000_7FFC, 0x2400_0000] {
+        assert_eq!(
+            stacks::search_end(None, 0x2000_8000, address),
+            Some(0x2000_8000)
+        );
+    }
+}
+
 /// ROB-21: the handler's copy of the record lies on the stack it searches.
 #[test]
 fn a_panic_reports_its_own_callers_after_any_crash() {

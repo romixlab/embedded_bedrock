@@ -23,10 +23,14 @@ mod call_chain;
 #[cfg(feature = "cortex-m")]
 mod cortex_m;
 pub mod rp;
+#[cfg(any(feature = "cortex-m", test))]
+mod stacks;
 pub mod stm32;
 
 #[cfg(feature = "cortex-m")]
 pub use cortex_m::*;
+#[cfg(any(feature = "cortex-m", test))]
+pub use stacks::Stacks;
 
 /// Cause of a reset, in the order and meaning of `ww_firmware_info::ResetCause`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

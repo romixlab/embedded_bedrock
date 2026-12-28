@@ -703,6 +703,12 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   search starts at the exception frame. The search starts above the copy now (`bedrock_crash/src/call_chain.rs`), and the
   host tests run that same code with the record on the stack. Seen on an STM32G0B1 (Portwright rev A board). Open: two
   different panics in a row on a board with the fix.
+- 🧪 **ROB-22 Crash records of firmware with two stacks**: with handlers on the main stack and thread mode on the
+  process stack, the search for return addresses ran from the interrupt stack up to `_stack_start`, through memory that
+  may not exist. `set_stacks` names both stacks (`bedrock_crash/src/stacks.rs`): a panic and a fault read the stack they
+  are on up to its top, and nothing when the stack pointer is outside both. Firmware that does not call it behaves as
+  before. Host tests cover the choice of the stack. Open: a panic in a handler and one in thread mode on a board. Return
+  addresses in code that runs from RAM are not recognised: `is_return_address` knows `.text` only.
 - 🧪 **ROB-16 Boot-loop rescue policy**: `bedrock_crash`'s record counts consecutive abnormal resets (panic, fault,
   lockup, watchdog) and, apart, consecutive watchdog resets. `RescuePolicy` says when the firmware goes to the ROM
   bootloader instead of starting: `DEFAULT` is 3 abnormal resets without a healthy mark (`mark_healthy`, after 10 s

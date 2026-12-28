@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+### Added
+
+- `bedrock_crash::set_stacks`: a crash in firmware with a stack for interrupts and one for thread mode reads the right one. (ROB-22)
+
 ### Fixed
 
 - `bedrock_crash`: a panic after an earlier crash records its own call chain, not the one of that crash. (ROB-21)

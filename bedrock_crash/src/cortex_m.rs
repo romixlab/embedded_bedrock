@@ -1,6 +1,7 @@
 //! The record in RAM and the Cortex-M side: boot, fault and panic capture, reset.
 
 use crate::call_chain::{self, Stack};
+use crate::stacks::{Stacks, search_end};
 use crate::{Cause, CortexMRegs, CrashWriter, Record, Snapshot, describe_fault};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
@@ -16,6 +17,10 @@ static mut RECORD: MaybeUninit<Record> = MaybeUninit::uninit();
 /// Build id of the running image, set by [boot], copied into a crash record.
 static BUILD_ID_PTR: AtomicUsize = AtomicUsize::new(0);
 static BUILD_ID_LEN: AtomicUsize = AtomicUsize::new(0);
+
+/// The stacks given to [set_stacks]: start and end of the interrupts' one, then of thread mode's. The last one is
+/// written last; 0 means none were given.
+static STACKS: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 
 const WORDS: usize = size_of::<Record>() / 4;
 
@@ -115,6 +120,36 @@ pub fn reset_with(cause: Cause) -> ! {
     cortex_m::peripheral::SCB::sys_reset()
 }
 
+/// Says where the two stacks are, for firmware whose thread mode uses the process stack (PSP).
+///
+/// Call it once at boot, next to [boot]. A crash then reads only the stack it is on, and none when the stack pointer is
+/// outside both. Without this call there is one stack, which ends at `_stack_start`.
+pub fn set_stacks(stacks: &Stacks) {
+    let ends = [
+        stacks.interrupts.start,
+        stacks.interrupts.end,
+        stacks.thread.start,
+        stacks.thread.end,
+    ];
+    for (to, end) in STACKS.iter().zip(ends) {
+        to.store(end, Ordering::Release);
+    }
+}
+
+/// Where a search of the stack from `address` up ends ([search_end]); 0, so nothing is read, outside every known stack.
+fn stack_top(address: usize) -> usize {
+    unsafe extern "C" {
+        static _stack_start: u32;
+    }
+    let [a, b, c, d] = &STACKS;
+    let thread_end = d.load(Ordering::Acquire);
+    let stacks = (thread_end != 0).then(|| Stacks {
+        interrupts: a.load(Ordering::Relaxed)..b.load(Ordering::Relaxed),
+        thread: c.load(Ordering::Relaxed)..thread_end,
+    });
+    search_end(stacks.as_ref(), addr_of!(_stack_start) as usize, address).unwrap_or(0)
+}
+
 fn build_id() -> &'static [u8] {
     let (ptr, len) = (
         BUILD_ID_PTR.load(Ordering::Relaxed),
@@ -193,7 +228,6 @@ pub fn reset() -> ! {
 /// panic, see [crate::Crash::stack]). Then log it and call [panic_reset].
 pub fn capture_panic(info: &core::panic::PanicInfo<'_>, uptime_ms: Option<u64>) {
     unsafe extern "C" {
-        static _stack_start: u32;
         static __stext: u32;
         static __etext: u32;
     }
@@ -201,14 +235,14 @@ pub fn capture_panic(info: &core::panic::PanicInfo<'_>, uptime_ms: Option<u64>) 
     let text = addr_of!(__stext) as u32..addr_of!(__etext) as u32;
     // SAFETY: `is_return_address` only reads inside `text`, the firmware's own code in flash
     let halfword = |a: u32| unsafe { read_volatile(a as *const u16) };
+    let mut buf = MaybeUninit::uninit();
+    let r = load_into(&mut buf);
     let stack = Stack {
-        top: addr_of!(_stack_start) as usize,
+        top: stack_top((&raw const *r).addr()),
         // SAFETY: `call_chain` reads word aligned addresses between the record on this stack and its top
         word_at: |a: usize| unsafe { read_volatile(a as *const u32) },
         is_return_address: |word| crate::is_return_address(word, text.clone(), halfword),
     };
-    let mut buf = MaybeUninit::uninit();
-    let r = load_into(&mut buf);
     call_chain::capture_panic(r, uptime_ms, build_id(), &stack, info);
     store(r);
 }
@@ -222,18 +256,15 @@ pub fn panic_reset() -> ! {
     cortex_m::peripheral::SCB::sys_reset()
 }
 
-/// Words from `sp` up, until 32 or the top of the stack (`_stack_start`, also with flip-link).
+/// Words from `sp` up, until 32 or the top of the stack that `sp` is in ([stack_top], also with flip-link).
 fn dump_stack(w: &mut CrashWriter<'_>, sp: usize) {
-    unsafe extern "C" {
-        static _stack_start: u32;
-    }
-    let top = addr_of!(_stack_start) as usize;
+    let top = stack_top(sp);
     if !sp.is_multiple_of(4) || sp >= top {
         return;
     }
     let mut a = sp;
     while a + 4 <= top {
-        // SAFETY: inside the stack region [sp, _stack_start)
+        // SAFETY: inside the stack region [sp, top)
         let word = unsafe { read_volatile(a as *const u32) };
         if !w.push_stack(word) {
             break;
