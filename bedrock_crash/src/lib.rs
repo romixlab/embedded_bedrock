@@ -11,7 +11,7 @@
 //! with ECC RAM, such as the STM32H7, reading RAM that was never written can raise ECC errors), the record starts
 //! empty and the boot counter at 1.
 //!
-//! A crash stays in the record until [Snapshot::clear] (or a power cycle), so a host connecting after more resets
+//! A crash stays in the record until `clear` (or a power cycle), so a host connecting after more resets
 //! still sees it; [Snapshot::cause] is always the cause of the last reset, so a crash older than the last reset
 //! shows with a cause other than [Cause::Fault] / [Cause::Panic].
 //!
