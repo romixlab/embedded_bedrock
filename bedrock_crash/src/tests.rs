@@ -392,6 +392,35 @@ fn a_crash_searches_only_the_stack_it_is_on() {
     }
 }
 
+/// ROB-23: the record names the stack that had no room for the registers.
+#[test]
+fn an_exception_frame_outside_the_stacks_is_explained() {
+    const FRAME: usize = 0x20;
+    const MSP: u32 = 0xFFFF_FFF1;
+    const PSP: u32 = 0xFFFF_FFFD;
+    let two = Stacks {
+        interrupts: 0x2000_0000..0x2000_1C00,
+        thread: 0x2400_0000..0x2405_0000,
+    };
+    let why = |frame, exc_return| two.no_frame(frame, FRAME, exc_return);
+    for (frame, exc_return) in [
+        (0x2000_0000, MSP),
+        (0x2000_1BE0, MSP),
+        (0x2400_0000, PSP),
+        (0x2404_FFE0, PSP),
+    ] {
+        assert_eq!(why(frame, exc_return), None, "whole {frame:#x}");
+    }
+    let interrupts = Some("the stack of the interrupts overflowed");
+    assert_eq!(why(0x1FFF_FFF8, MSP), interrupts);
+    let thread = Some("the stack of thread mode overflowed");
+    assert_eq!(why(0x23FF_FFF8, PSP), thread);
+    let nowhere = Some("the stack pointer is in no stack");
+    for (frame, exc_return) in [(0x2405_0000, PSP), (0x3000_0000, MSP)] {
+        assert_eq!(why(frame, exc_return), nowhere, "{frame:#x}");
+    }
+}
+
 /// ROB-22: firmware that never names its stacks has one, and its top does not depend on the address.
 #[test]
 fn one_stack_ends_at_its_top() {

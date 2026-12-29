@@ -19,6 +19,29 @@ impl Stacks {
             .find(|stack| stack.contains(&address))
             .map(|stack| stack.end)
     }
+
+    /// Why the `len` bytes of an exception frame at `frame` are not there, in words for the crash record; `None` when
+    /// the whole frame is in one of the two.
+    ///
+    /// Bit 2 of `exc_return` says which stack the core used.
+    pub(crate) fn no_frame(
+        &self,
+        frame: usize,
+        len: usize,
+        exc_return: u32,
+    ) -> Option<&'static str> {
+        let is_whole = self.top_above(frame).is_some_and(|top| len <= top - frame);
+        let (used, overflow) = if exc_return & (1 << 2) != 0 {
+            (&self.thread, "the stack of thread mode overflowed")
+        } else {
+            (&self.interrupts, "the stack of the interrupts overflowed")
+        };
+        match (is_whole, frame < used.end) {
+            (true, _) => None,
+            (false, true) => Some(overflow),
+            (false, false) => Some("the stack pointer is in no stack"),
+        }
+    }
 }
 
 /// Where a search of the stack from `address` up ends.

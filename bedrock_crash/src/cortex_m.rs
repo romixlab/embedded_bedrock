@@ -3,6 +3,7 @@
 use crate::call_chain::{self, Stack};
 use crate::stacks::{Stacks, search_end};
 use crate::{Cause, CortexMRegs, CrashWriter, Record, Snapshot, describe_fault};
+use core::fmt::Write as _;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -136,18 +137,23 @@ pub fn set_stacks(stacks: &Stacks) {
     }
 }
 
+/// The stacks given to [set_stacks].
+fn known_stacks() -> Option<Stacks> {
+    let [a, b, c, d] = &STACKS;
+    let thread_end = d.load(Ordering::Acquire);
+    (thread_end != 0).then(|| Stacks {
+        interrupts: a.load(Ordering::Relaxed)..b.load(Ordering::Relaxed),
+        thread: c.load(Ordering::Relaxed)..thread_end,
+    })
+}
+
 /// Where a search of the stack from `address` up ends ([search_end]); 0, so nothing is read, outside every known stack.
 fn stack_top(address: usize) -> usize {
     unsafe extern "C" {
         static _stack_start: u32;
     }
-    let [a, b, c, d] = &STACKS;
-    let thread_end = d.load(Ordering::Acquire);
-    let stacks = (thread_end != 0).then(|| Stacks {
-        interrupts: a.load(Ordering::Relaxed)..b.load(Ordering::Relaxed),
-        thread: c.load(Ordering::Relaxed)..thread_end,
-    });
-    search_end(stacks.as_ref(), addr_of!(_stack_start) as usize, address).unwrap_or(0)
+    let only_top = addr_of!(_stack_start) as usize;
+    search_end(known_stacks().as_ref(), only_top, address).unwrap_or(0)
 }
 
 fn build_id() -> &'static [u8] {
@@ -186,6 +192,44 @@ macro_rules! exc_return {
 ///
 /// Call it from the `HardFault` handler only, with the frame cortex-m-rt passes.
 pub unsafe fn capture_fault(ef: &ExceptionFrame, exc_return: u32, uptime_ms: Option<u64>) {
+    save_fault((&raw const *ef).addr(), Ok(ef), exc_return, uptime_ms);
+}
+
+/// Save a `HardFault` as [capture_fault] does, also when a stack overflowed and the core had no room for the registers.
+///
+/// `frame` is where the core put the registers, or tried to: the MSP or the PSP at the entry of the handler, as bit 2 of
+/// `exc_return` says. A frame that is not whole in one of the stacks given to [set_stacks] is not read: the message then
+/// names the stack that overflowed, `sp` is the stack pointer and the other stacked registers are 0. Returns the frame
+/// when it is there. The handler needs a stack of its own, for it can't go on with the full one.
+///
+/// # Safety
+///
+/// Call it from the `HardFault` handler only, with the stack pointer at its entry. Without [set_stacks] the frame has to
+/// be whole.
+pub unsafe fn capture_fault_at(
+    frame: *const ExceptionFrame,
+    exc_return: u32,
+    uptime_ms: Option<u64>,
+) -> Option<&'static ExceptionFrame> {
+    let no_frame = known_stacks()
+        .and_then(|s| s.no_frame(frame.addr(), size_of::<ExceptionFrame>(), exc_return));
+    let registers = match no_frame {
+        // SAFETY: the frame is whole in a stack, or the caller vouches for it; the handler never returns, so nothing
+        // writes over it
+        None => Ok(unsafe { &*frame }),
+        Some(why) => Err(why),
+    };
+    save_fault(frame.addr(), registers, exc_return, uptime_ms);
+    registers.ok()
+}
+
+/// Saves the fault whose frame is at `frame`: the registers in it, or in words why it is not there.
+fn save_fault(
+    frame: usize,
+    registers: Result<&ExceptionFrame, &str>,
+    exc_return: u32,
+    uptime_ms: Option<u64>,
+) {
     let exc_return = if exc_return >> 24 == 0xFF {
         exc_return
     } else {
@@ -193,15 +237,16 @@ pub unsafe fn capture_fault(ef: &ExceptionFrame, exc_return: u32, uptime_ms: Opt
     };
     // stack pointer before the exception: the frame, its FP part (EXC_RETURN bit 4 clear), the alignment pad
     let extended = exc_return != 0 && exc_return & (1 << 4) == 0;
-    let mut sp = ef as *const ExceptionFrame as usize + if extended { 0x68 } else { 0x20 };
-    if ef.xpsr() & (1 << 9) != 0 {
+    let mut sp = frame + if extended { 0x68 } else { 0x20 };
+    let (pc, lr, xpsr) = registers.map_or((0, 0, 0), |ef| (ef.pc(), ef.lr(), ef.xpsr()));
+    if xpsr & (1 << 9) != 0 {
         sp += 4;
     }
     let (cfsr, hfsr, mmfar, bfar) = fault_status();
     let regs = CortexMRegs {
-        pc: ef.pc(),
-        lr: ef.lr(),
-        xpsr: ef.xpsr(),
+        pc,
+        lr,
+        xpsr,
         sp: sp as u32,
         cfsr,
         hfsr,
@@ -215,6 +260,9 @@ pub unsafe fn capture_fault(ef: &ExceptionFrame, exc_return: u32, uptime_ms: Opt
         w.regs(regs);
         dump_stack(w, sp);
         describe_fault(w, cfsr, hfsr);
+        if let Err(why) = registers {
+            let _ = write!(w, ", {why}");
+        }
     });
     store(r);
 }

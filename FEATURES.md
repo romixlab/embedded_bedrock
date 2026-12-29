@@ -709,6 +709,10 @@ same. WireWeaver's `ww_stdlib` already has `ww_firmware_info`, `ww_board_info`, 
   are on up to its top, and nothing when the stack pointer is outside both. Firmware that does not call it behaves as
   before. Host tests cover the choice of the stack. Open: a panic in a handler and one in thread mode on a board. Return
   addresses in code that runs from RAM are not recognised: `is_return_address` knows `.text` only.
+- ✅ **ROB-23 Crash records of a stack overflow**: `capture_fault_at` takes the address of the exception frame and reads
+  the frame only when it is whole in one of the stacks of `set_stacks`. Otherwise the message names the stack that
+  overflowed and `sp` is the real stack pointer. The handler needs a stack of its own. Host tests cover the
+  choice; both stacks were overflowed on an STM32H725 board (B135B, 29 Dec 2026).
 - 🧪 **ROB-16 Boot-loop rescue policy**: `bedrock_crash`'s record counts consecutive abnormal resets (panic, fault,
   lockup, watchdog) and, apart, consecutive watchdog resets. `RescuePolicy` says when the firmware goes to the ROM
   bootloader instead of starting: `DEFAULT` is 3 abnormal resets without a healthy mark (`mark_healthy`, after 10 s

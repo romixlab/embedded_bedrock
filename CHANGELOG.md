@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ### Added
 
+- `bedrock_crash::capture_fault_at`: the crash record names the stack that overflowed and has the real stack pointer. (ROB-23)
 - `bedrock_crash::set_stacks`: a crash in firmware with a stack for interrupts and one for thread mode reads the right one. (ROB-22)
 
 ### Fixed
