@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), versions fol
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
 ### Added
 
 - `bedrock_crash::capture_fault_at`: the crash record names the stack that overflowed and has the real stack pointer. (ROB-23)
