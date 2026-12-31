@@ -8,28 +8,28 @@
 # on git would bring a second copy of the crates it shares with the patched ones (E0277 on a shrink_wrap or ww_api
 # trait). shrink_wrap, exact_units and ww_tape stay on git: the siblings take them by git too.
 [patch."https://github.com/vhrdtech/wire_weaver"]
-stm32_dfu_host = { path = "../wire_weaver/stm32_dfu_host" }
-wire_weaver = { path = "../wire_weaver/wire_weaver" }
-wire_weaver_client = { path = "../wire_weaver/wire_weaver_client" }
-wire_weaver_core = { path = "../wire_weaver/wire_weaver_core" }
-wire_weaver_derive = { path = "../wire_weaver/wire_weaver_derive" }
-wire_weaver_evolution = { path = "../wire_weaver/wire_weaver_evolution" }
-ww_api = { path = "../wire_weaver/ww_api" }
-ww_chorus = { path = "../wire_weaver/ww_chorus" }
-ww_client_server = { path = "../wire_weaver/ww_client_server" }
-ww_clock_sync = { path = "../wire_weaver/ww_clock_sync" }
-ww_device = { path = "../wire_weaver/ww_device" }
-ww_framer = { path = "../wire_weaver/ww_framer" }
-ww_link = { path = "../wire_weaver/ww_link" }
-ww_local_socket = { path = "../wire_weaver/ww_local_socket" }
-ww_lz4 = { path = "../wire_weaver/ww_lz4" }
-ww_self = { path = "../wire_weaver/ww_self" }
-ww_settings = { path = "../wire_weaver/ww_settings/ww_settings" }
-ww_settings_derive = { path = "../wire_weaver/ww_settings/ww_settings_derive" }
-ww_snapshots = { path = "../wire_weaver/ww_snapshots" }
-ww_stream = { path = "../wire_weaver/ww_stream" }
-ww_tap = { path = "../wire_weaver/ww_tap" }
-ww_timebase = { path = "../wire_weaver/ww_timebase" }
+stm32_dfu_host = { path = "../wire_weaver/crates/tools/stm32_dfu_host" }
+wire_weaver = { path = "../wire_weaver/crates/protocol/wire_weaver" }
+wire_weaver_client = { path = "../wire_weaver/crates/host/wire_weaver_client" }
+wire_weaver_core = { path = "../wire_weaver/crates/model/wire_weaver_core" }
+wire_weaver_derive = { path = "../wire_weaver/crates/model/wire_weaver_derive" }
+wire_weaver_evolution = { path = "../wire_weaver/crates/model/wire_weaver_evolution" }
+ww_api = { path = "../wire_weaver/crates/model/ww_api" }
+ww_chorus = { path = "../wire_weaver/crates/protocol/ww_chorus" }
+ww_client_server = { path = "../wire_weaver/crates/protocol/ww_client_server" }
+ww_clock_sync = { path = "../wire_weaver/crates/host/ww_clock_sync" }
+ww_device = { path = "../wire_weaver/crates/device/ww_device" }
+ww_framer = { path = "../wire_weaver/crates/protocol/ww_framer" }
+ww_link = { path = "../wire_weaver/crates/protocol/ww_link" }
+ww_local_socket = { path = "../wire_weaver/crates/host/ww_local_socket" }
+ww_lz4 = { path = "../wire_weaver/crates/model/ww_lz4" }
+ww_self = { path = "../wire_weaver/crates/model/ww_self" }
+ww_settings = { path = "../wire_weaver/crates/device/ww_settings" }
+ww_settings_derive = { path = "../wire_weaver/crates/device/ww_settings_derive" }
+ww_snapshots = { path = "../wire_weaver/crates/model/ww_snapshots" }
+ww_stream = { path = "../wire_weaver/crates/protocol/ww_stream" }
+ww_tap = { path = "../wire_weaver/crates/protocol/ww_tap" }
+ww_timebase = { path = "../wire_weaver/crates/protocol/ww_timebase" }
 
 [patch."https://github.com/vhrdtech/ww_base"]
 ww_crc = { path = "../ww_base/ww_crc" }
